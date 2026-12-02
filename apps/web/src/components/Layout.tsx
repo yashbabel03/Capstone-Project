@@ -22,6 +22,9 @@ export function Layout() {
       <aside className="nav">
         <div className="brand">
           <div className="brand-badge">Kitchen Intelligence</div>
+          <div className="muted" style={{ fontSize: 12, margin: "8px 0 14px" }}>
+            {user?.restaurant?.name}<br />{user?.restaurant?.location}
+          </div>
           <div className="row" style={{ gap: 10, alignItems: "center" }}>
             <div
               style={{

@@ -8,11 +8,13 @@
     "apps/web"
   ],
   "scripts": {
-    "dev": "concurrently -n api,web,ai -c cyan,magenta,green \"npm run dev -w apps/api\" \"npm run dev -w apps/web\" \"npm run dev --prefix apps/ai\"",
+    "dev": "concurrently -n api,web,ai,org -c cyan,magenta,green,yellow \"npm run dev -w apps/api\" \"npm run dev -w apps/web\" \"npm run dev --prefix apps/ai\" \"npm run dev --prefix myOrg\"",
+    "dev:org": "npm run dev --prefix myOrg",
     "dev:api": "npm run dev -w apps/api",
     "dev:web": "npm run dev -w apps/web",
     "seed": "npm run seed -w apps/api",
-    "build": "npm run build -w apps/api && npm run build -w apps/web"
+    "migrate:tenant": "npm run migrate:tenant -w apps/api",
+    "build": "npm run build -w apps/api && npm run build -w apps/web && npm run build --prefix myOrg"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

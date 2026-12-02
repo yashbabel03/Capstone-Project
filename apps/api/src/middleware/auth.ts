@@ -3,15 +3,32 @@ import jwt from "jsonwebtoken";
 import { config, ROLE_RANK, type Role } from "../config.js";
 import { ForbiddenError, UnauthorizedError } from "../utils/errors.js";
 import { User } from "../models/User.js";
+import { Restaurant } from "../models/Restaurant.js";
 
 export interface AuthedRequest extends Request {
+  tenantId?: string;
   user?: {
     id: string;
     email: string;
     role: Role;
     name: string;
     department: string;
+    restaurantId: string | null;
+    restaurantName?: string;
+    restaurantLocation?: string;
+    platformOwner: boolean;
   };
+}
+
+export function requireRestaurant(req: AuthedRequest, _res: Response, next: NextFunction) {
+  if (!req.user?.restaurantId) return next(new ForbiddenError("This account is not assigned to a restaurant"));
+  req.tenantId = req.user.restaurantId;
+  next();
+}
+
+export function requirePlatformOwner(req: AuthedRequest, _res: Response, next: NextFunction) {
+  if (!req.user?.platformOwner) return next(new ForbiddenError("Platform owner access required"));
+  next();
 }
 
 interface AccessPayload {
@@ -56,13 +73,21 @@ export async function requireAuth(req: AuthedRequest, _res: Response, next: Next
     if (payload.typ !== "access") throw new UnauthorizedError();
     const user = await User.findById(payload.sub);
     if (!user || !user.active) throw new UnauthorizedError("Account disabled");
+    const restaurant = user.restaurantId ? await Restaurant.findOne({ _id: user.restaurantId, active: true }) : null;
+    if (!user.platformOwner && !restaurant) throw new UnauthorizedError("Restaurant workspace unavailable");
+    if (user.platformOwner && user.restaurantId) throw new UnauthorizedError("Platform owner accounts cannot belong to a restaurant");
     req.user = {
       id: user.id,
       email: user.email,
       role: user.role,
       name: user.name,
       department: user.department,
+      restaurantId: user.restaurantId ? String(user.restaurantId) : null,
+      restaurantName: restaurant?.name,
+      restaurantLocation: restaurant?.location,
+      platformOwner: user.platformOwner,
     };
+    if (restaurant) req.tenantId = restaurant.id;
     next();
   } catch (err) {
     next(err instanceof UnauthorizedError ? err : new UnauthorizedError("Invalid session"));
@@ -73,7 +98,7 @@ export function requireRole(...roles: Role[]) {
   const min = Math.min(...roles.map((r) => ROLE_RANK[r]));
   return (req: AuthedRequest, _res: Response, next: NextFunction) => {
     if (!req.user) return next(new UnauthorizedError());
-    if (ROLE_RANK[req.user.role] < min) return next(new ForbiddenError());
+    if (req.user.platformOwner || ROLE_RANK[req.user.role] < min) return next(new ForbiddenError());
     next();
   };
 }

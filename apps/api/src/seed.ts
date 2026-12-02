@@ -7,6 +7,7 @@ import { User } from "./models/User.js";
 import { KnowledgeDoc } from "./models/Document.js";
 import { Incident } from "./models/Incident.js";
 import { Sensor } from "./models/Sensor.js";
+import { Restaurant } from "./models/Restaurant.js";
 import { ingestFile, indexIncident } from "./services/ai.js";
 import { config } from "./config.js";
 
@@ -100,7 +101,10 @@ const DOCS: {
 ];
 
 async function main() {
+  if (config.env === "production") throw new Error("The demo seed cannot run in production.");
   await connectDb();
+  const restaurant = await Restaurant.findOne({ slug: "restaurantops-pune-east" });
+  if (!restaurant) throw new Error("Demo restaurant workspace is missing; restart the API to seed it first.");
   fs.mkdirSync(config.uploadDir, { recursive: true });
   const passwordHash = await bcrypt.hash("Demo@1234!", 12);
 
@@ -108,7 +112,7 @@ async function main() {
   for (const u of USERS) {
     const user = await User.findOneAndUpdate(
       { email: u.email },
-      { ...u, passwordHash, active: true },
+      { ...u, passwordHash, active: true, platformOwner: false, restaurantId: restaurant._id },
       { upsert: true, new: true },
     );
     users.push(user);
@@ -123,8 +127,9 @@ async function main() {
     const dest = path.join(config.uploadDir, d.file);
     fs.copyFileSync(src, dest);
     const doc = await KnowledgeDoc.findOneAndUpdate(
-      { code: d.code },
+      { code: d.code, restaurantId: restaurant._id },
       {
+        restaurantId: restaurant._id,
         title: d.title,
         code: d.code,
         type: d.type,
@@ -155,6 +160,7 @@ async function main() {
     try {
       await ingestFile({
         documentId: doc.id,
+        restaurantId: String(restaurant._id),
         version: d.version,
         title: d.title,
         code: d.code,
@@ -171,8 +177,9 @@ async function main() {
   }
 
   await Sensor.findOneAndUpdate(
-    { sensorId: "WALK-IN-FZ-01" },
+    { restaurantId: restaurant._id, sensorId: "WALK-IN-FZ-01" },
     {
+      restaurantId: restaurant._id,
       sensorId: "WALK-IN-FZ-01",
       name: "Walk-in freezer",
       location: "Kitchen rear, left of prep",
@@ -185,8 +192,9 @@ async function main() {
     { upsert: true },
   );
   await Sensor.findOneAndUpdate(
-    { sensorId: "WALK-IN-CL-01" },
+    { restaurantId: restaurant._id, sensorId: "WALK-IN-CL-01" },
     {
+      restaurantId: restaurant._id,
       sensorId: "WALK-IN-CL-01",
       name: "Walk-in cooler",
       location: "Kitchen rear, right of prep",
@@ -199,11 +207,12 @@ async function main() {
     { upsert: true },
   );
 
-  await Incident.deleteOne({ title: "Walk-in freezer door left ajar overnight" });
+  await Incident.deleteOne({ restaurantId: restaurant._id, title: "Walk-in freezer door left ajar overnight" });
   const pastCreatedAt = new Date(Date.now() - 86400000 * 13);
   const past = await Incident.findOneAndUpdate(
-    { title: "Walk-in freezer door left ajar overnight" },
+    { restaurantId: restaurant._id, title: "Walk-in freezer door left ajar overnight" },
     {
+      restaurantId: restaurant._id,
       title: "Walk-in freezer door left ajar overnight",
       description:
         "Opener found WALK-IN-FZ-01 at -9°C. Door gasket had a sheet pan blocking the close. Product on the door-side top shelf was assessed per SOP-FS-014.",
@@ -229,6 +238,7 @@ async function main() {
   try {
     await indexIncident({
       incidentId: past.id,
+      restaurantId: String(restaurant._id),
       title: past.title,
       description: past.description,
       cause: past.cause,
@@ -241,7 +251,78 @@ async function main() {
     console.warn("incident index skipped", err instanceof Error ? err.message : err);
   }
 
-  console.log("Seed complete. Login with wendy.h@example.net / Demo@1234!");
+  const west = await Restaurant.findOne({ slug: "restaurantops-pune-west" });
+  const westAdmin = west ? await User.findOne({ restaurantId: west._id, role: "admin" }) : null;
+  if (west && westAdmin) {
+    const westIncident = await Incident.findOneAndUpdate(
+      { restaurantId: west._id, title: "Pune West workspace demo incident" },
+      {
+        restaurantId: west._id,
+        title: "Pune West workspace demo incident",
+        description: "Demo-only incident record used to show that this location has its own incident workspace.",
+        equipment: "DEMO-UNIT-WEST-01",
+        department: "kitchen",
+        severity: "low",
+        status: "open",
+        source: "manual",
+        reportedBy: westAdmin._id,
+      },
+      { upsert: true, new: true },
+    );
+    const westDemoIncidents = [
+      {
+        title: "Pune West cooler receiving check",
+        description: "Demo-only record: a chilled delivery was checked on arrival and logged within the restaurant's receiving range.",
+        equipment: "RECEIVING-CHILLER-WEST-01",
+        department: "receiving",
+        severity: "low" as const,
+        status: "verified" as const,
+        source: "manual" as const,
+        reportedBy: westAdmin._id,
+        verifiedBy: westAdmin._id,
+        cause: "No temperature deviation found.",
+        actionTaken: "Arrival temperature recorded and stock accepted.",
+        resolution: "Demo check completed.",
+        resolvedAt: new Date(Date.now() - 86400000 * 2),
+        verifiedAt: new Date(Date.now() - 86400000),
+      },
+      {
+        title: "Pune West prep container label check",
+        description: "Demo-only record: a prep container needed a clear item and shift label before returning to storage.",
+        equipment: "PREP-LABEL-CHECK-WEST-01",
+        department: "prep",
+        severity: "medium" as const,
+        status: "in_progress" as const,
+        source: "manual" as const,
+        reportedBy: westAdmin._id,
+        assignedTo: westAdmin._id,
+      },
+    ];
+    for (const demoIncident of westDemoIncidents) {
+      await Incident.findOneAndUpdate(
+        { restaurantId: west._id, title: demoIncident.title },
+        { $setOnInsert: { restaurantId: west._id, ...demoIncident } },
+        { upsert: true, new: true },
+      );
+    }
+    try {
+      await indexIncident({
+        incidentId: westIncident.id,
+        restaurantId: String(west._id),
+        title: westIncident.title,
+        description: westIncident.description,
+        cause: westIncident.cause,
+        actionTaken: westIncident.actionTaken,
+        resolution: westIncident.resolution,
+        equipment: westIncident.equipment,
+        status: westIncident.status,
+      });
+    } catch (err) {
+      console.warn("West demo incident index skipped", err instanceof Error ? err.message : err);
+    }
+  }
+
+  console.log("Seed complete. Use the development Admin shortcut to sign in to the default restaurant workspace.");
   process.exit(0);
 }
 

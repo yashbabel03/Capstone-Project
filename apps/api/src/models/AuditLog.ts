@@ -1,6 +1,7 @@
 import mongoose, { Schema } from "mongoose";
 
 export interface AuditDoc {
+  restaurantId: mongoose.Types.ObjectId;
   actorId: mongoose.Types.ObjectId | null;
   actorEmail: string;
   action: string;
@@ -11,6 +12,7 @@ export interface AuditDoc {
 
 const schema = new Schema<AuditDoc>(
   {
+    restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true },
     actorId: { type: Schema.Types.ObjectId, ref: "User", default: null },
     actorEmail: { type: String, default: "" },
     action: { type: String, required: true },
@@ -20,7 +22,7 @@ const schema = new Schema<AuditDoc>(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 
-schema.index({ createdAt: -1 });
-schema.index({ action: 1, createdAt: -1 });
+schema.index({ restaurantId: 1, createdAt: -1 });
+schema.index({ restaurantId: 1, action: 1, createdAt: -1 });
 
 export const AuditLog = mongoose.model("AuditLog", schema);

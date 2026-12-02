@@ -47,7 +47,6 @@ export function UsersPage() {
             <option value="staff">staff</option>
             <option value="chef">chef</option>
             <option value="manager">manager</option>
-            <option value="admin">admin</option>
           </select>
           <input className="input" placeholder="Department" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
         </div>

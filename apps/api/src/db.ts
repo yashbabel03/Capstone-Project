@@ -7,7 +7,7 @@ import { seedDemoData } from "./services/seedUsers.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function connectDb() {
+export async function connectDb(allowEmbeddedFallback = true) {
   mongoose.set("strictQuery", true);
   mongoose.set("toJSON", {
     virtuals: true,
@@ -21,6 +21,7 @@ export async function connectDb() {
     await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 2000 });
     console.log(`[MongoDB] Connected to ${config.mongoUri}`);
   } catch (err) {
+    if (!allowEmbeddedFallback || config.env === "production") throw err;
     console.warn(`[MongoDB] Could not connect to ${config.mongoUri} (${(err as Error).message}). Falling back to embedded MongoMemoryServer...`);
     try {
       const { MongoMemoryServer } = await import("mongodb-memory-server");

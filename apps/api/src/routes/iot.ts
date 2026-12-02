@@ -2,15 +2,15 @@ import { Router } from "express";
 import { z } from "zod";
 import { Sensor } from "../models/Sensor.js";
 import { Incident } from "../models/Incident.js";
-import { requireAuth, requireRole, type AuthedRequest } from "../middleware/auth.js";
+import { requireAuth, requireRestaurant, requireRole, type AuthedRequest } from "../middleware/auth.js";
 import { writeAudit } from "../middleware/audit.js";
 
 export const iotRouter = Router();
-iotRouter.use(requireAuth);
+iotRouter.use(requireAuth, requireRestaurant);
 
-iotRouter.get("/sensors", async (_req, res, next) => {
+iotRouter.get("/sensors", async (req: AuthedRequest, res, next) => {
   try {
-    const sensors = await Sensor.find().sort({ sensorId: 1 });
+    const sensors = await Sensor.find({ restaurantId: req.tenantId }).sort({ sensorId: 1 });
     res.json({ sensors, note: "Simulated sensors only. Not connected to physical hardware." });
   } catch (e) {
     next(e);
@@ -25,7 +25,7 @@ iotRouter.post("/simulate", requireRole("manager"), async (req: AuthedRequest, r
         value: z.number(),
       })
       .parse(req.body);
-    const sensor = await Sensor.findOne({ sensorId: body.sensorId });
+    const sensor = await Sensor.findOne({ restaurantId: req.tenantId, sensorId: body.sensorId });
     if (!sensor) {
       return res.status(404).json({ error: "Unknown sensor" });
     }
@@ -38,6 +38,7 @@ iotRouter.post("/simulate", requireRole("manager"), async (req: AuthedRequest, r
     let incident = null;
     if (sensor.status === "alarm") {
       incident = await Incident.create({
+        restaurantId: req.tenantId,
         title: `${sensor.name} temperature alarm`,
         description: `Simulated sensor ${sensor.sensorId} at ${sensor.location} read ${body.value}${sensor.unit}. Authorized band is ${sensor.minSafe} to ${sensor.maxSafe}${sensor.unit}. Follow SOP-FS-014. This is a simulated IoT event, not a live probe.`,
         equipment: sensor.sensorId,

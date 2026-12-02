@@ -6,16 +6,37 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(here, "../../../.env") });
 dotenv.config();
 
+const env = process.env.NODE_ENV ?? "development";
+const accessSecret = process.env.JWT_ACCESS_SECRET ?? "dev-access";
+const refreshSecret = process.env.JWT_REFRESH_SECRET ?? "dev-refresh";
+const internalAiKey = process.env.INTERNAL_AI_KEY ?? "dev-internal";
+
+if (env === "production") {
+  const weak = [
+    ["JWT_ACCESS_SECRET", accessSecret, "dev-access"],
+    ["JWT_REFRESH_SECRET", refreshSecret, "dev-refresh"],
+    ["INTERNAL_AI_KEY", internalAiKey, "dev-internal"],
+  ].filter(([, value, developmentDefault]) => value === developmentDefault || value.length < 32);
+  if (weak.length) {
+    throw new Error(`Production requires unique secrets of at least 32 characters: ${weak.map(([name]) => name).join(", ")}`);
+  }
+  if (process.env.COOKIE_SECURE !== "true") {
+    throw new Error("Production requires COOKIE_SECURE=true so authentication cookies are sent only over HTTPS.");
+  }
+}
+
 export const config = {
-  env: process.env.NODE_ENV ?? "development",
+  env,
   port: Number(process.env.API_PORT ?? 4000),
   mongoUri: process.env.MONGO_URI ?? "mongodb://127.0.0.1:27017/restaurantops",
-  webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:5173",
-  accessSecret: process.env.JWT_ACCESS_SECRET ?? "dev-access",
-  refreshSecret: process.env.JWT_REFRESH_SECRET ?? "dev-refresh",
+  webOrigins: (process.env.WEB_ORIGIN ?? "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5175,http://localhost:5175").split(",").map((origin) => origin.trim()).filter(Boolean),
+  accessSecret,
+  refreshSecret,
   cookieSecure: process.env.COOKIE_SECURE === "true",
   aiUrl: process.env.AI_SERVICE_URL ?? "http://127.0.0.1:8002",
-  internalAiKey: process.env.INTERNAL_AI_KEY ?? "dev-internal",
+  internalAiKey,
+  platformOwnerEmail: process.env.PLATFORM_OWNER_EMAIL ?? "",
+  platformOwnerPassword: process.env.PLATFORM_OWNER_PASSWORD ?? "",
   uploadDir: resolveFromRoot(process.env.UPLOAD_DIR, "data/uploads"),
 };
 

@@ -53,9 +53,9 @@ def allowed(role: str, meta: dict) -> bool:
     return any(user_rank >= ROLE_RANK.get(r, 1) for r in roles) or role in roles
 
 
-def hybrid_retrieve(query: str, role: str, k: int = 6, history: str = "") -> list[dict]:
+def hybrid_retrieve(query: str, role: str, restaurant_id: str, k: int = 6, history: str = "") -> list[dict]:
     """Permission-filtered hybrid retrieval: dense + BM25 + graph, fused with RRF."""
-    corpus = all_knowledge()
+    corpus = all_knowledge(restaurant_id)
     documents = corpus.get("documents") or []
     metadatas = corpus.get("metadatas") or []
     ids = corpus.get("ids") or []
@@ -91,7 +91,7 @@ def hybrid_retrieve(query: str, role: str, k: int = 6, history: str = "") -> lis
 
     # --- dense semantic relevance ---
     dense_norm: dict[str, float] = {}
-    dense = query_dense(query, n=min(24, len(documents)))
+    dense = query_dense(query, restaurant_id, n=min(24, len(documents)))
     if dense.get("ids") and dense["ids"][0]:
         raw_dense: dict[str, float] = {}
         for i, _id in enumerate(dense["ids"][0]):
@@ -107,7 +107,7 @@ def hybrid_retrieve(query: str, role: str, k: int = 6, history: str = "") -> lis
 
     bm_rank = _rank_map(bm_norm)
     dense_rank = _rank_map(dense_norm)
-    graph = build_graph()
+    graph = build_graph(restaurant_id)
     related = related_document_ids(query, graph)
 
     scored = []

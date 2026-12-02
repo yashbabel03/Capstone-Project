@@ -15,22 +15,29 @@ import { incidentsRouter } from "./routes/incidents.js";
 import { analyticsRouter } from "./routes/analytics.js";
 import { iotRouter } from "./routes/iot.js";
 import { aiHealth } from "./services/ai.js";
+import { platformRouter } from "./routes/platform.js";
+import { accessRequestsRouter } from "./routes/accessRequests.js";
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
 
 const app = express();
+const rateLimitResponse = (_req: express.Request, res: express.Response) =>
+  res.status(429).json({ error: "Too many requests. Please try again later.", code: "RATE_LIMITED" });
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(
   cors({
-    origin: config.webOrigin,
+    origin: (origin, callback) => {
+      if (!origin || config.webOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error("Origin is not allowed by CORS"));
+    },
     credentials: true,
   }),
 );
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
-app.use("/api/auth/login", rateLimit({ windowMs: 15 * 60 * 1000, max: 30 }));
-app.use("/api/assistant/query", rateLimit({ windowMs: 60 * 1000, max: 40 }));
+app.use("/api/auth/login", rateLimit({ windowMs: 15 * 60 * 1000, max: 30, handler: rateLimitResponse }));
+app.use("/api/assistant/query", rateLimit({ windowMs: 60 * 1000, max: 40, handler: rateLimitResponse }));
 
 app.get("/health", async (_req, res) => {
   const ai = await aiHealth();
@@ -38,6 +45,10 @@ app.get("/health", async (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.post("/api/access-requests", rateLimit({ windowMs: 60 * 60 * 1000, max: 10, handler: rateLimitResponse }));
+app.get("/api/access-requests/:id/status", rateLimit({ windowMs: 60 * 1000, max: 60, handler: rateLimitResponse }));
+app.use("/api/access-requests", accessRequestsRouter);
+app.use("/api/platform", platformRouter);
 app.use("/api/users", usersRouter);
 app.use("/api/documents", documentsRouter);
 app.use("/api/assistant", assistantRouter);

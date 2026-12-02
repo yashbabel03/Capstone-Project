@@ -1,7 +1,10 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { Layout } from "./components/Layout";
 import { Login } from "./pages/Login";
+import { Signup } from "./pages/Signup";
+import { ApprovalPending } from "./pages/ApprovalPending";
 import { Dashboard } from "./pages/Dashboard";
 import { Assistant } from "./pages/Assistant";
 import { Knowledge } from "./pages/Knowledge";
@@ -17,7 +20,25 @@ function Guard({ children, min = "staff" }: { children: React.ReactNode; min?: s
   const rank: Record<string, number> = { staff: 1, chef: 2, manager: 3, admin: 4 };
   if (loading) return <p style={{ padding: 40 }}>Loading session…</p>;
   if (!user) return <Navigate to="/login" replace />;
+  // Keep the restaurant app on its own origin even when this browser has a
+  // platform-owner session. The organization portal has a separate link.
+  if (user.platformOwner || !user.restaurant) return <Navigate to="/login" replace />;
   if (rank[user.role] < rank[min]) return <Navigate to="/" replace />;
+  return children;
+}
+
+function PlatformOwnerRedirect() {
+  useEffect(() => {
+    window.location.replace(import.meta.env.VITE_ORG_DASHBOARD_URL || "http://127.0.0.1:5175");
+  }, []);
+  return <p style={{ padding: 40 }}>Opening the organization dashboard…</p>;
+}
+
+function PlatformGuard({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return <p style={{ padding: 40 }}>Loading session…</p>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!user.platformOwner) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -25,7 +46,10 @@ export default function App() {
   const { user, loading } = useAuth();
   return (
     <Routes>
-      <Route path="/login" element={user && !loading ? <Navigate to="/" /> : <Login />} />
+      <Route path="/login" element={user && !loading && !user.platformOwner ? <Navigate to="/" /> : <Login />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route path="/approval-pending" element={<ApprovalPending />} />
+      <Route path="/platform" element={<PlatformGuard><PlatformOwnerRedirect /></PlatformGuard>} />
       <Route
         element={
           <Guard>

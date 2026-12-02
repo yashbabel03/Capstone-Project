@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
+import { requireAuth, requireRestaurant, type AuthedRequest } from "../middleware/auth.js";
 import { queryKnowledge } from "../services/ai.js";
 import { QueryLog } from "../models/QueryLog.js";
 import { writeAudit } from "../middleware/audit.js";
 
 export const assistantRouter = Router();
-assistantRouter.use(requireAuth);
+assistantRouter.use(requireAuth, requireRestaurant);
 
 assistantRouter.post("/query", async (req: AuthedRequest, res, next) => {
   try {
@@ -24,6 +24,7 @@ assistantRouter.post("/query", async (req: AuthedRequest, res, next) => {
       role: req.user!.role,
       department: req.user!.department,
       userId: req.user!.id,
+      restaurantId: req.tenantId!,
       history: body.history ?? [],
     })) as {
       answer: string;
@@ -34,6 +35,7 @@ assistantRouter.post("/query", async (req: AuthedRequest, res, next) => {
     };
 
     await QueryLog.create({
+      restaurantId: req.tenantId!,
       userId: req.user!.id,
       role: req.user!.role,
       query: body.query,

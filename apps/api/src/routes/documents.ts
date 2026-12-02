@@ -4,10 +4,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { z } from "zod";
 import { KnowledgeDoc, DOC_TYPES } from "../models/Document.js";
-import { requireAuth, requireRole, type AuthedRequest } from "../middleware/auth.js";
+import { requireAuth, requireRestaurant, requireRole, type AuthedRequest } from "../middleware/auth.js";
 import { config, ROLE_RANK, type Role } from "../config.js";
 import type mongoose from "mongoose";
-import { ForbiddenError, NotFoundError } from "../utils/errors.js";
+import { AppError, ForbiddenError, NotFoundError } from "../utils/errors.js";
 import { ingestFile } from "../services/ai.js";
 import { writeAudit } from "../middleware/audit.js";
 
@@ -16,13 +16,26 @@ fs.mkdirSync(config.uploadDir, { recursive: true });
 const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, config.uploadDir),
-    filename: (_req, file, cb) => cb(null, `${Date.now()}-${file.originalname.replace(/\s+/g, "_")}`),
+    filename: (_req, _file, cb) => cb(null, `${crypto.randomUUID()}.upload`),
   }),
   limits: { fileSize: 25 * 1024 * 1024 },
 });
 
+function parseJsonArray<T>(value: string | undefined, label: string, schema: z.ZodType<T[]>, fallback: T[]) {
+  if (!value) return fallback;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new AppError(400, `${label} must be a valid JSON array`, "VALIDATION");
+  }
+  const result = schema.safeParse(parsed);
+  if (!result.success) throw new AppError(400, `${label} contains invalid values`, "VALIDATION");
+  return result.data;
+}
+
 export const documentsRouter = Router();
-documentsRouter.use(requireAuth);
+documentsRouter.use(requireAuth, requireRestaurant);
 
 function visible(doc: { applicableRoles: string[] }, role: Role) {
   if (role === "admin") return true;
@@ -33,7 +46,7 @@ documentsRouter.get("/", async (req: AuthedRequest, res, next) => {
   try {
     const q = String(req.query.q ?? "");
     const type = String(req.query.type ?? "");
-    const filter: Record<string, unknown> = { status: { $ne: "archived" } };
+    const filter: Record<string, unknown> = { restaurantId: req.tenantId, status: { $ne: "archived" } };
     if (type) filter.type = type;
     if (q) {
       const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
@@ -48,7 +61,7 @@ documentsRouter.get("/", async (req: AuthedRequest, res, next) => {
 
 documentsRouter.get("/:id", async (req: AuthedRequest, res, next) => {
   try {
-    const doc = await KnowledgeDoc.findById(req.params.id);
+    const doc = await KnowledgeDoc.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!doc) throw new NotFoundError("Document not found");
     if (!visible(doc, req.user!.role)) throw new ForbiddenError();
     res.json({ document: doc });
@@ -62,29 +75,28 @@ documentsRouter.post(
   requireRole("manager"),
   upload.single("file"),
   async (req: AuthedRequest, res, next) => {
+    let fileIsReferenced = false;
     try {
-      if (!req.file) throw new Error("File is required");
+      if (!req.file) throw new AppError(400, "File is required", "VALIDATION");
       const body = z
         .object({
-          title: z.string().min(1),
-          code: z.string().min(1),
+          title: z.string().trim().min(1).max(200),
+          code: z.string().trim().min(1).max(80),
           type: z.enum(DOC_TYPES),
-          version: z.string().default("1.0"),
+          version: z.string().trim().min(1).max(40).default("1.0"),
           applicableRoles: z.string().optional(),
           departments: z.string().optional(),
           tags: z.string().optional(),
-          reviewDate: z.string().optional(),
+          reviewDate: z.string().refine((value) => !Number.isNaN(Date.parse(value)), "Invalid review date").optional(),
         })
         .parse(req.body);
 
-      const applicableRoles = body.applicableRoles
-        ? JSON.parse(body.applicableRoles)
-        : ["staff", "chef", "manager", "admin"];
-      const departments = body.departments ? JSON.parse(body.departments) : [];
-      const tags = body.tags ? JSON.parse(body.tags) : [];
+      const applicableRoles = parseJsonArray(body.applicableRoles, "Applicable roles", z.array(z.enum(["staff", "chef", "manager", "admin"])).max(4), ["staff", "chef", "manager", "admin"]);
+      const departments = parseJsonArray(body.departments, "Departments", z.array(z.string().trim().min(1).max(80)).max(50), []);
+      const tags = parseJsonArray(body.tags, "Tags", z.array(z.string().trim().min(1).max(80)).max(50), []);
       const checksum = crypto.createHash("sha256").update(fs.readFileSync(req.file.path)).digest("hex");
 
-      let doc = await KnowledgeDoc.findOne({ code: body.code });
+      let doc = await KnowledgeDoc.findOne({ code: body.code, restaurantId: req.tenantId });
       if (doc) {
         doc.currentVersion = body.version;
         doc.title = body.title;
@@ -105,8 +117,10 @@ documentsRouter.post(
           createdAt: new Date(),
         });
         await doc.save();
+        fileIsReferenced = true;
       } else {
         doc = await KnowledgeDoc.create({
+          restaurantId: req.tenantId,
           title: body.title,
           code: body.code,
           type: body.type,
@@ -132,12 +146,14 @@ documentsRouter.post(
             },
           ],
         });
+        fileIsReferenced = true;
       }
 
       let ingestMeta: Record<string, unknown> = {};
       try {
         ingestMeta = (await ingestFile({
           documentId: doc.id,
+          restaurantId: req.tenantId!,
           version: body.version,
           title: body.title,
           code: body.code,
@@ -159,6 +175,7 @@ documentsRouter.post(
       await writeAudit(req, "document.upload", "document", { code: doc.code, version: body.version });
       res.status(201).json({ document: doc, ingest: ingestMeta });
     } catch (e) {
+      if (req.file && !fileIsReferenced) fs.rmSync(req.file.path, { force: true });
       next(e);
     }
   },
@@ -166,7 +183,7 @@ documentsRouter.post(
 
 documentsRouter.patch("/:id", requireRole("manager"), async (req: AuthedRequest, res, next) => {
   try {
-    const doc = await KnowledgeDoc.findById(req.params.id);
+    const doc = await KnowledgeDoc.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!doc) throw new NotFoundError();
     const body = z
       .object({

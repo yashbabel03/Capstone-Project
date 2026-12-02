@@ -1,0 +1,9 @@
+{
+  "name": "restaurantops-org-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "build": "tsc --noEmit -p tsconfig.json && vite build --config vite.config.ts"
+  }
+}

@@ -3,26 +3,27 @@ import { KnowledgeDoc } from "../models/Document.js";
 import { Incident } from "../models/Incident.js";
 import { QueryLog } from "../models/QueryLog.js";
 import { AuditLog } from "../models/AuditLog.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
+import { requireAuth, requireRestaurant, requireRole, type AuthedRequest } from "../middleware/auth.js";
 
 export const analyticsRouter = Router();
-analyticsRouter.use(requireAuth, requireRole("manager"));
+analyticsRouter.use(requireAuth, requireRestaurant, requireRole("manager"));
 
-analyticsRouter.get("/overview", async (_req, res, next) => {
+analyticsRouter.get("/overview", async (req: AuthedRequest, res, next) => {
   try {
     const now = new Date();
+    const tenant = { restaurantId: req.tenantId };
     const [outdated, incidents, lowConfidence, openIncidents, docs, queries] = await Promise.all([
-      KnowledgeDoc.find({ reviewDate: { $ne: null, $lt: now }, status: "published" }).select(
+      KnowledgeDoc.find({ ...tenant, reviewDate: { $ne: null, $lt: now }, status: "published" }).select(
         "title code reviewDate currentVersion",
       ),
-      Incident.find().select("equipment status severity createdAt resolvedAt"),
-      QueryLog.find({ $or: [{ confidence: { $lt: 0.45 } }, { escalate: true }] })
+      Incident.find(tenant).select("equipment status severity createdAt resolvedAt"),
+      QueryLog.find({ ...tenant, $or: [{ confidence: { $lt: 0.45 } }, { escalate: true }] })
         .sort({ createdAt: -1 })
         .limit(50)
         .select("query confidence escalate createdAt role"),
-      Incident.countDocuments({ status: { $in: ["open", "assigned", "in_progress"] } }),
-      KnowledgeDoc.countDocuments({ status: "published" }),
-      QueryLog.countDocuments(),
+      Incident.countDocuments({ ...tenant, status: { $in: ["open", "assigned", "in_progress"] } }),
+      KnowledgeDoc.countDocuments({ ...tenant, status: "published" }),
+      QueryLog.countDocuments(tenant),
     ]);
 
     const byEquipment: Record<string, number> = {};
@@ -72,7 +73,7 @@ analyticsRouter.get("/overview", async (_req, res, next) => {
 analyticsRouter.get("/audit", async (req, res, next) => {
   try {
     const limit = Math.min(Number(req.query.limit ?? 100), 500);
-    const logs = await AuditLog.find().sort({ createdAt: -1 }).limit(limit);
+    const logs = await AuditLog.find({ restaurantId: (req as AuthedRequest).tenantId }).sort({ createdAt: -1 }).limit(limit);
     res.json({ logs });
   } catch (e) {
     next(e);

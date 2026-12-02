@@ -18,6 +18,7 @@ async function aiFetch(path: string, init: RequestInit = {}) {
 }
 
 export async function ingestFile(input: {
+  restaurantId: string;
   documentId: string;
   version: string;
   title: string;
@@ -31,6 +32,7 @@ export async function ingestFile(input: {
   const buf = await fs.readFile(input.filePath);
   const form = new FormData();
   form.set("document_id", input.documentId);
+  form.set("restaurant_id", input.restaurantId);
   form.set("version", input.version);
   form.set("title", input.title);
   form.set("code", input.code);
@@ -47,6 +49,7 @@ export async function queryKnowledge(input: {
   role: string;
   department: string;
   userId: string;
+  restaurantId: string;
   history?: { role: string; content: string }[];
 }) {
   return aiFetch("/query", {
@@ -59,6 +62,7 @@ export async function queryKnowledge(input: {
 export async function similarIncidents(input: {
   description: string;
   role: string;
+  restaurantId: string;
   excludeId?: string;
 }) {
   return aiFetch("/similar-incidents", {
@@ -70,6 +74,7 @@ export async function similarIncidents(input: {
 
 export async function indexIncident(input: {
   incidentId: string;
+  restaurantId: string;
   title: string;
   description: string;
   cause: string;

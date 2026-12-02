@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bot, Send, User as UserIcon, ShieldAlert, BookOpen, AlertTriangle, Sparkles, CornerDownLeft } from "lucide-react";
+import { Bot, Send, User as UserIcon, ShieldAlert, BookOpen, AlertTriangle, CornerDownLeft } from "lucide-react";
 import { api, type AssistantResponse } from "../lib/api";
 
 type Turn = { id: number; role: "user" | "bot"; text: string; data?: AssistantResponse };
@@ -68,9 +68,7 @@ export function Assistant() {
           <div className="brand-badge">RAG Copilot · Grounded Knowledge</div>
           <h2>Kitchen Operations Assistant</h2>
         </div>
-        <span className="badge sage">
-          <Sparkles size={14} /> Groq LLM Active
-        </span>
+        <span className="badge sage">Groq LLM Active</span>
       </div>
 
       <div className="chat-scroll">

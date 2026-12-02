@@ -11,9 +11,9 @@ EQUIP_RE = re.compile(
 )
 
 
-def build_graph() -> dict[str, set[str]]:
+def build_graph(restaurant_id: str) -> dict[str, set[str]]:
     """Equipment/topic → document_id adjacency used as retrieval context."""
-    corpus = all_knowledge()
+    corpus = all_knowledge(restaurant_id)
     docs = corpus.get("documents") or []
     metas = corpus.get("metadatas") or []
     graph: dict[str, set[str]] = defaultdict(set)

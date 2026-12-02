@@ -1,13 +1,16 @@
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = init.body instanceof FormData
+    ? { ...(init.headers ?? {}) }
+    : { "content-type": "application/json", ...(init.headers ?? {}) };
   const res = await fetch(path, {
     credentials: "include",
-    headers: { "content-type": "application/json", ...(init.headers ?? {}) },
+    headers,
     ...init,
   });
-  if (res.status === 401 && path !== "/api/auth/me" && path !== "/api/auth/login") {
+  if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/refresh") {
     const refreshed = await fetch("/api/auth/refresh", { method: "POST", credentials: "include" });
     if (refreshed.ok) {
-      const retry = await fetch(path, { credentials: "include", headers: { "content-type": "application/json", ...(init.headers ?? {}) }, ...init });
+      const retry = await fetch(path, { credentials: "include", headers, ...init });
       if (!retry.ok) throw await asError(retry);
       return retry.json();
     }
@@ -32,11 +35,7 @@ export const api = {
   logout: () => request("/api/auth/logout", { method: "POST" }),
   documents: (q = "") => request<{ documents: Doc[] }>(`/api/documents${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   document: (id: string) => request<{ document: Doc }>(`/api/documents/${id}`),
-  uploadDocument: (form: FormData) =>
-    fetch("/api/documents", { method: "POST", body: form, credentials: "include" }).then(async (r) => {
-      if (!r.ok) throw await asError(r);
-      return r.json();
-    }),
+  uploadDocument: (form: FormData) => request<{ document: Doc }>("/api/documents", { method: "POST", body: form }),
   query: (query: string, history: { role: string; content: string }[] = []) =>
     request<AssistantResponse>("/api/assistant/query", {
       method: "POST",
@@ -55,6 +54,12 @@ export const api = {
   analytics: () => request<Analytics>("/api/analytics/overview"),
   audit: () => request<{ logs: Audit[] }>("/api/analytics/audit"),
   users: () => request<{ users: User[] }>("/api/users"),
+  restaurants: () => request<{ restaurants: RestaurantSummary[] }>("/api/platform/restaurants"),
+  createRestaurant: (body: NewRestaurant) =>
+    request<{ restaurant: RestaurantSummary; admin: { id: string; name: string; email: string; role: Role } }>(
+      "/api/platform/restaurants",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   directory: () => request<{ users: User[] }>("/api/users/directory"),
   createUser: (body: { name: string; email: string; password: string; role: Role; department: string }) =>
     request<{ user: User }>("/api/users", { method: "POST", body: JSON.stringify(body) }),
@@ -64,7 +69,18 @@ export const api = {
 };
 
 export type Role = "admin" | "manager" | "chef" | "staff";
-export type User = { id: string; name: string; email: string; role: Role; department: string };
+export type RestaurantSummary = { id: string; name: string; location: string; ownerName?: string; active?: boolean; admin?: { name: string; email: string } | null };
+export type NewRestaurant = { name: string; location: string; ownerName: string; adminName: string; adminEmail: string; adminPassword: string };
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  department: string;
+  platformOwner?: boolean;
+  restaurantId?: string | null;
+  restaurant?: { id: string; name: string; location: string } | null;
+};
 export type Doc = {
   _id: string;
   title: string;

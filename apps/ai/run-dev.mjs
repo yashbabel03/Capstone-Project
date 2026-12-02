@@ -8,7 +8,7 @@ const win = process.platform === "win32";
 const venv = win
   ? path.join(dir, ".venv", "Scripts", "python.exe")
   : path.join(dir, ".venv", "bin", "python");
-const py = existsSync(venv) ? venv : "python";
+const py = existsSync(venv) ? venv : win ? "python" : "python3";
 
 const child = spawn(
   py,

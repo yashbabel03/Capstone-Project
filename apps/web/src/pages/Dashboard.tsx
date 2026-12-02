@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, ArrowUpRight, CheckCircle2, Flame, ShieldAlert, Sparkles, ThermometerSnowflake } from "lucide-react";
+import { AlertCircle, ArrowUpRight, CheckCircle2, Flame, ShieldAlert, ThermometerSnowflake } from "lucide-react";
 import { api, type Incident, type Sensor } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -22,13 +22,13 @@ export function Dashboard() {
       <div className="row space" style={{ alignItems: "flex-end" }}>
         <div>
           <div className="brand-badge">Station Control · Live Shift</div>
-          <h2>Welcome to the pass, {user?.name.split(" ")[0]}</h2>
+          <h2>Welcome, {user?.name.split(" ")[0]}</h2>
           <p className="muted" style={{ marginTop: 4, fontSize: 14 }}>
             Evidence-grounded operational guidance, incident tracking, and active temperature monitoring.
           </p>
         </div>
         <Link className="btn" to="/assistant">
-          <Sparkles size={16} /> Consult Assistant
+          Consult Assistant <ArrowUpRight size={16} />
         </Link>
       </div>
 

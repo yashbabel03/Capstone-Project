@@ -1,6 +1,7 @@
 import mongoose, { Schema } from "mongoose";
 
 export interface QueryLogDoc {
+  restaurantId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId;
   role: string;
   query: string;
@@ -14,6 +15,7 @@ export interface QueryLogDoc {
 
 const schema = new Schema<QueryLogDoc>(
   {
+    restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true },
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     role: String,
     query: String,
@@ -26,7 +28,7 @@ const schema = new Schema<QueryLogDoc>(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 
-schema.index({ createdAt: -1 });
-schema.index({ confidence: 1 });
+schema.index({ restaurantId: 1, createdAt: -1 });
+schema.index({ restaurantId: 1, confidence: 1 });
 
 export const QueryLog = mongoose.model("QueryLog", schema);

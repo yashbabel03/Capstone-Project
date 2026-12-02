@@ -25,6 +25,7 @@ export interface DocumentVersion {
 }
 
 export interface KnowledgeDocument {
+  restaurantId: mongoose.Types.ObjectId;
   title: string;
   code: string;
   type: DocType;
@@ -58,8 +59,9 @@ const versionSchema = new Schema<DocumentVersion>(
 
 const schema = new Schema<KnowledgeDocument>(
   {
+    restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true },
     title: { type: String, required: true },
-    code: { type: String, required: true, unique: true },
+    code: { type: String, required: true },
     type: { type: String, required: true },
     status: { type: String, enum: ["draft", "published", "archived"], default: "published" },
     currentVersion: { type: String, required: true },
@@ -74,7 +76,8 @@ const schema = new Schema<KnowledgeDocument>(
   { timestamps: true },
 );
 
-schema.index({ title: "text", code: "text", tags: "text" });
-schema.index({ reviewDate: 1, status: 1 });
+schema.index({ restaurantId: 1, code: 1 }, { unique: true });
+schema.index({ restaurantId: 1, updatedAt: -1 });
+schema.index({ restaurantId: 1, reviewDate: 1, status: 1 });
 
 export const KnowledgeDoc = mongoose.model("KnowledgeDocument", schema);

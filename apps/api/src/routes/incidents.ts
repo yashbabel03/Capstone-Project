@@ -1,17 +1,19 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Incident } from "../models/Incident.js";
-import { requireAuth, requireRole, type AuthedRequest } from "../middleware/auth.js";
-import { NotFoundError } from "../utils/errors.js";
+import { KnowledgeDoc } from "../models/Document.js";
+import { User } from "../models/User.js";
+import { requireAuth, requireRestaurant, requireRole, type AuthedRequest } from "../middleware/auth.js";
+import { ForbiddenError, NotFoundError } from "../utils/errors.js";
 import { indexIncident, similarIncidents } from "../services/ai.js";
 import { writeAudit } from "../middleware/audit.js";
 
 export const incidentsRouter = Router();
-incidentsRouter.use(requireAuth);
+incidentsRouter.use(requireAuth, requireRestaurant);
 
-incidentsRouter.get("/", async (_req, res, next) => {
+incidentsRouter.get("/", async (req: AuthedRequest, res, next) => {
   try {
-    const incidents = await Incident.find()
+    const incidents = await Incident.find({ restaurantId: req.tenantId })
       .populate("reportedBy", "name role")
       .populate("assignedTo", "name role")
       .sort({ createdAt: -1 })
@@ -22,9 +24,9 @@ incidentsRouter.get("/", async (_req, res, next) => {
   }
 });
 
-incidentsRouter.get("/:id", async (req, res, next) => {
+incidentsRouter.get("/:id", async (req: AuthedRequest, res, next) => {
   try {
-    const incident = await Incident.findById(req.params.id)
+    const incident = await Incident.findOne({ _id: req.params.id, restaurantId: req.tenantId })
       .populate("reportedBy", "name role email")
       .populate("assignedTo", "name role")
       .populate("verifiedBy", "name role")
@@ -51,14 +53,22 @@ incidentsRouter.post("/", async (req: AuthedRequest, res, next) => {
       })
       .parse(req.body);
 
+    const relatedDocumentIds = body.relatedDocumentIds ?? [];
+    if (relatedDocumentIds.length) {
+      const documents = await KnowledgeDoc.find({ _id: { $in: relatedDocumentIds }, restaurantId: req.tenantId }).select("_id");
+      if (documents.length !== new Set(relatedDocumentIds).size) throw new ForbiddenError("Related documents must belong to this restaurant");
+    }
+
     const incident = await Incident.create({
       ...body,
+      restaurantId: req.tenantId,
       reportedBy: req.user!.id,
     });
 
     try {
       const similar = (await similarIncidents({
         description: `${body.title}. ${body.description}`,
+        restaurantId: req.tenantId!,
         role: req.user!.role,
         excludeId: incident.id,
       })) as { matches?: { incident_id: string }[] };
@@ -81,7 +91,9 @@ incidentsRouter.post("/", async (req: AuthedRequest, res, next) => {
 incidentsRouter.post("/:id/assign", requireRole("manager"), async (req: AuthedRequest, res, next) => {
   try {
     const body = z.object({ assignedTo: z.string() }).parse(req.body);
-    const incident = await Incident.findById(req.params.id);
+    const assignee = await User.findOne({ _id: body.assignedTo, restaurantId: req.tenantId, active: true });
+    if (!assignee) throw new ForbiddenError("Assignee must be an active member of this restaurant");
+    const incident = await Incident.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!incident) throw new NotFoundError();
     incident.assignedTo = body.assignedTo as unknown as typeof incident.assignedTo;
     incident.status = "assigned";
@@ -95,10 +107,14 @@ incidentsRouter.post("/:id/assign", requireRole("manager"), async (req: AuthedRe
 
 incidentsRouter.post("/:id/progress", async (req: AuthedRequest, res, next) => {
   try {
-    const incident = await Incident.findById(req.params.id);
+    const incident = await Incident.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!incident) throw new NotFoundError();
+    if (req.user!.role !== "admin" && req.user!.role !== "manager" && String(incident.assignedTo) !== req.user!.id) {
+      throw new ForbiddenError("Only the assigned user or a manager can update this incident");
+    }
     incident.status = "in_progress";
     await incident.save();
+    await writeAudit(req, "incident.progress", "incident", { id: incident.id });
     res.json({ incident });
   } catch (e) {
     next(e);
@@ -114,8 +130,11 @@ incidentsRouter.post("/:id/resolve", async (req: AuthedRequest, res, next) => {
         resolution: z.string().min(1),
       })
       .parse(req.body);
-    const incident = await Incident.findById(req.params.id);
+    const incident = await Incident.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!incident) throw new NotFoundError();
+    if (req.user!.role !== "admin" && req.user!.role !== "manager" && String(incident.assignedTo) !== req.user!.id) {
+      throw new ForbiddenError("Only the assigned user or a manager can resolve this incident");
+    }
     Object.assign(incident, body);
     incident.status = "resolved";
     incident.resolvedAt = new Date();
@@ -129,7 +148,7 @@ incidentsRouter.post("/:id/resolve", async (req: AuthedRequest, res, next) => {
 
 incidentsRouter.post("/:id/verify", requireRole("manager"), async (req: AuthedRequest, res, next) => {
   try {
-    const incident = await Incident.findById(req.params.id);
+    const incident = await Incident.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!incident) throw new NotFoundError();
     incident.status = "verified";
     incident.verifiedBy = req.user!.id as unknown as typeof incident.verifiedBy;
@@ -138,6 +157,7 @@ incidentsRouter.post("/:id/verify", requireRole("manager"), async (req: AuthedRe
     try {
       await indexIncident({
         incidentId: incident.id,
+        restaurantId: req.tenantId!,
         title: incident.title,
         description: incident.description,
         cause: incident.cause,

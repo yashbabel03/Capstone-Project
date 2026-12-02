@@ -8,6 +8,7 @@ export async function writeAudit(
   metadata: Record<string, unknown> = {},
 ) {
   await AuditLog.create({
+    restaurantId: req.tenantId!,
     actorId: req.user?.id ?? null,
     actorEmail: req.user?.email ?? "",
     action,

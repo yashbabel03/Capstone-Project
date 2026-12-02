@@ -28,9 +28,28 @@ def health():
     return {"ok": True, "service": "restaurantops-ai"}
 
 
+@app.post("/migrate-restaurant", dependencies=[Depends(require_internal)])
+def migrate_legacy_restaurant(restaurant_id: str = Form(...)):
+    """Assign pre-tenant Chroma records to the original single restaurant workspace."""
+    from .store import docs_col, inc_col
+
+    updated = {"documents": 0, "incidents": 0}
+    for name, collection in (("documents", docs_col), ("incidents", inc_col)):
+        data = collection.get(include=["documents", "metadatas"])
+        for index, record_id in enumerate(data.get("ids", [])):
+            metadata = data["metadatas"][index] or {}
+            if metadata.get("restaurant_id"):
+                continue
+            metadata["restaurant_id"] = restaurant_id
+            collection.update(ids=[record_id], metadatas=[metadata])
+            updated[name] += 1
+    return {"ok": True, "restaurant_id": restaurant_id, "updated": updated}
+
+
 @app.post("/ingest", dependencies=[Depends(require_internal)])
 async def ingest(
     document_id: str = Form(...),
+    restaurant_id: str = Form(...),
     version: str = Form(...),
     title: str = Form(...),
     code: str = Form(...),
@@ -59,6 +78,7 @@ async def ingest(
                 "id": f"{document_id}:{version}:{piece['index']}",
                 "text": piece["text"],
                 "metadata": {
+                    "restaurant_id": restaurant_id,
                     "document_id": document_id,
                     "version": version,
                     "title": title,
@@ -70,7 +90,7 @@ async def ingest(
                 },
             }
         )
-    delete_document(document_id)
+    delete_document(document_id, restaurant_id)
     count = upsert_chunks(records)
     return {
         "ok": True,
@@ -87,6 +107,7 @@ class Message(BaseModel):
 
 class QueryBody(BaseModel):
     query: str = Field(min_length=3)
+    restaurantId: str = Field(min_length=1)
     role: str = "staff"
     department: str = "kitchen"
     userId: str = ""
@@ -100,13 +121,13 @@ def query(body: QueryBody):
     enriched = body.query
     if ctx["equipment"] or ctx["readings"]:
         enriched = f"{body.query}\nContext:{json.dumps(ctx)}"
-    items = hybrid_retrieve(enriched, body.role, k=6, history=history_text)
+    items = hybrid_retrieve(enriched, body.role, body.restaurantId, k=6, history=history_text)
     conf = confidence_from(items)
     escalate = should_escalate(conf, items, body.query)
     answer = llm_answer(body.query, items, ctx, escalate, history_text) or extractive_answer(
         body.query, items, escalate
     )
-    similar = query_incidents(body.query)
+    similar = query_incidents(body.query, body.restaurantId)
     return {
         "answer": answer,
         "confidence": conf,
@@ -120,18 +141,20 @@ def query(body: QueryBody):
 
 class SimilarBody(BaseModel):
     description: str
+    restaurantId: str = Field(min_length=1)
     role: str = "staff"
     excludeId: str | None = None
 
 
 @app.post("/similar-incidents", dependencies=[Depends(require_internal)])
 def similar(body: SimilarBody):
-    matches = [m for m in query_incidents(body.description) if m["incident_id"] != body.excludeId]
+    matches = [m for m in query_incidents(body.description, body.restaurantId) if m["incident_id"] != body.excludeId]
     return {"matches": matches, "note": "References only — not confirmed diagnoses."}
 
 
 class IncidentBody(BaseModel):
     incidentId: str
+    restaurantId: str = Field(min_length=1)
     title: str = ""
     description: str = ""
     cause: str = ""

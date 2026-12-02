@@ -10,6 +10,7 @@ export const INCIDENT_STATUSES = [
 ] as const;
 
 export interface IncidentDoc {
+  restaurantId: mongoose.Types.ObjectId;
   title: string;
   description: string;
   equipment: string;
@@ -34,6 +35,7 @@ export interface IncidentDoc {
 
 const schema = new Schema<IncidentDoc>(
   {
+    restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true },
     title: { type: String, required: true },
     description: { type: String, required: true },
     equipment: { type: String, default: "" },
@@ -56,7 +58,7 @@ const schema = new Schema<IncidentDoc>(
   { timestamps: true },
 );
 
-schema.index({ equipment: 1, createdAt: -1 });
-schema.index({ status: 1, createdAt: -1 });
+schema.index({ restaurantId: 1, equipment: 1, createdAt: -1 });
+schema.index({ restaurantId: 1, status: 1, createdAt: -1 });
 
 export const Incident = mongoose.model("Incident", schema);

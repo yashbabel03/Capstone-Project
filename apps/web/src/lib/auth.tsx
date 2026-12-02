@@ -4,9 +4,9 @@ import { api, type User } from "./api";
 const Ctx = createContext<{
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
-}>({ user: null, loading: true, login: async () => {}, logout: async () => {} });
+}>({ user: null, loading: true, login: async () => { throw new Error("Not signed in"); }, logout: async () => {} });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -28,6 +28,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login: async (email, password) => {
           const r = await api.login(email, password);
           setUser(r.user);
+          return r.user;
         },
         logout: async () => {
           await api.logout();

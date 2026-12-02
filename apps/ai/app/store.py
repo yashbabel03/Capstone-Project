@@ -26,23 +26,28 @@ def upsert_chunks(chunks: list[dict[str, Any]]) -> int:
     return len(chunks)
 
 
-def delete_document(document_id: str) -> None:
+def delete_document(document_id: str, restaurant_id: str) -> None:
     try:
-        docs_col.delete(where={"document_id": document_id})
+        docs_col.delete(where={"$and": [{"document_id": document_id}, {"restaurant_id": restaurant_id}]})
     except Exception:
         pass
 
 
-def all_knowledge() -> dict:
+def all_knowledge(restaurant_id: str) -> dict:
     if docs_col.count() == 0:
         return {"ids": [], "documents": [], "metadatas": []}
-    return docs_col.get(include=["documents", "metadatas"])
+    return docs_col.get(where={"restaurant_id": restaurant_id}, include=["documents", "metadatas"])
 
 
-def query_dense(query: str, n: int = 12) -> dict:
+def query_dense(query: str, restaurant_id: str, n: int = 12) -> dict:
     if docs_col.count() == 0:
         return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
-    return docs_col.query(query_texts=[query], n_results=min(n, docs_col.count()), include=["documents", "metadatas", "distances"])
+    return docs_col.query(
+        query_texts=[query],
+        where={"restaurant_id": restaurant_id},
+        n_results=min(n, docs_col.count()),
+        include=["documents", "metadatas", "distances"],
+    )
 
 
 def upsert_incident(item: dict[str, Any]) -> None:
@@ -62,6 +67,7 @@ def upsert_incident(item: dict[str, Any]) -> None:
         metadatas=[
             {
                 "incident_id": item["incidentId"],
+                "restaurant_id": item["restaurantId"],
                 "title": item.get("title", "")[:200],
                 "equipment": item.get("equipment", ""),
                 "status": item.get("status", ""),
@@ -70,10 +76,15 @@ def upsert_incident(item: dict[str, Any]) -> None:
     )
 
 
-def query_incidents(query: str, n: int = 5) -> list[dict[str, Any]]:
+def query_incidents(query: str, restaurant_id: str, n: int = 5) -> list[dict[str, Any]]:
     if inc_col.count() == 0:
         return []
-    res = inc_col.query(query_texts=[query], n_results=min(n, inc_col.count()), include=["metadatas", "distances", "documents"])
+    res = inc_col.query(
+        query_texts=[query],
+        where={"restaurant_id": restaurant_id},
+        n_results=min(n, inc_col.count()),
+        include=["metadatas", "distances", "documents"],
+    )
     out = []
     for i, _id in enumerate(res["ids"][0]):
         meta = res["metadatas"][0][i] or {}

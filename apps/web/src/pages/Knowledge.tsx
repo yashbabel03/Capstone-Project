@@ -6,11 +6,12 @@ export function Knowledge() {
   const { user } = useAuth();
   const [docs, setDocs] = useState<Doc[]>([]);
   const [q, setQ] = useState("");
+  const [error, setError] = useState("");
   const canUpload = user && ["admin", "manager"].includes(user.role);
 
   async function load() {
-    const r = await api.documents(q);
-    setDocs(r.documents);
+    try { setError(""); const r = await api.documents(q); setDocs(r.documents); }
+    catch (ex) { setError(ex instanceof Error ? ex.message : "Could not load documents"); }
   }
   useEffect(() => {
     load();
@@ -31,6 +32,7 @@ export function Knowledge() {
         </button>
       </div>
       {canUpload && <UploadForm onDone={load} />}
+      {error && <p role="alert" className="muted">{error}</p>}
       <div className="card" style={{ marginTop: 16 }}>
         <table className="table">
           <thead>
@@ -68,8 +70,9 @@ function UploadForm({ onDone }: { onDone: () => void }) {
     const form = new FormData(e.currentTarget);
     setMsg("Uploading and ingesting…");
     try {
-      await api.uploadDocument(form);
-      setMsg("Published and indexed.");
+      const result = await api.uploadDocument(form);
+      const ingest = result.ingest;
+      setMsg(ingest?.warning ? `Document saved, but AI indexing failed: ${ingest.warning}` : `Published and indexed (${ingest?.chunk_count ?? 0} chunks).`);
       onDone();
     } catch (ex) {
       setMsg(ex instanceof Error ? ex.message : "Upload failed");
@@ -94,10 +97,11 @@ function UploadForm({ onDone }: { onDone: () => void }) {
         <input className="input" type="file" name="file" required />
       </div>
       <input className="input" name="applicableRoles" defaultValue='["staff","chef","manager","admin"]' />
+      <input className="input" name="departments" placeholder='Departments JSON, e.g. ["kitchen","prep"] (blank = all)' />
       <button className="btn" type="submit">
         Ingest
       </button>
-      {msg && <p className="muted">{msg}</p>}
+      {msg && <p className="muted" role="status">{msg}</p>}
     </form>
   );
 }

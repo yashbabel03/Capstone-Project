@@ -29,7 +29,9 @@ app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin || config.webOrigins.includes(origin)) return callback(null, true);
-      return callback(new Error("Origin is not allowed by CORS"));
+      // Same-origin Vercel rewrites don't need CORS response headers. Skip
+      // headers for unknown origins so previews work without opening CORS.
+      return callback(null, false);
     },
     credentials: true,
   }),

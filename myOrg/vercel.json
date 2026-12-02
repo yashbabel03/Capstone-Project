@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://REPLACE-WITH-RENDER-API.onrender.com/api/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://REPLACE-WITH-RENDER-API.onrender.com/health"
+    },
+    {
+      "source": "/:path*",
+      "destination": "/index.html"
+    }
+  ]
+}

@@ -68,7 +68,7 @@ export function Assistant() {
           <div className="brand-badge">RAG Copilot · Grounded Knowledge</div>
           <h2>Kitchen Operations Assistant</h2>
         </div>
-        <span className="badge sage">Groq LLM Active</span>
+        <span className="badge sage">Grounded retrieval · optional LLM</span>
       </div>
 
       <div className="chat-scroll">

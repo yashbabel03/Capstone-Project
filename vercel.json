@@ -1,0 +1,52 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "ai": {
+      "root": "apps/ai",
+      "framework": "fastapi",
+      "entrypoint": "app.main:app"
+    },
+    "api": {
+      "root": "apps/api",
+      "framework": "express",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "ai",
+          "format": "url",
+          "env": "AI_SERVICE_URL"
+        }
+      ]
+    },
+    "web": {
+      "root": "apps/web",
+      "framework": "vite"
+    },
+    "organization": {
+      "root": "myOrg",
+      "framework": "vite"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": { "service": "api" }
+    },
+    {
+      "source": "/organization/assets/(.*)",
+      "destination": { "service": "organization", "path": "/assets/$1" }
+    },
+    {
+      "source": "/organization",
+      "destination": { "service": "organization", "path": "/" }
+    },
+    {
+      "source": "/organization/(.*)",
+      "destination": { "service": "organization", "path": "/" }
+    },
+    {
+      "source": "/(.*)",
+      "destination": { "service": "web" }
+    }
+  ]
+}

@@ -50,24 +50,36 @@ export function signRefresh(user: { id: string }) {
   return jwt.sign({ sub: user.id, typ: "refresh" }, config.refreshSecret, { expiresIn: "7d" });
 }
 
-export function setAuthCookies(res: Response, access: string, refresh: string) {
+export function setAuthCookies(req: Request, res: Response, access: string, refresh: string) {
   const base = {
     httpOnly: true,
     sameSite: "lax" as const,
     secure: config.cookieSecure,
   };
-  res.cookie("accessToken", access, { ...base, maxAge: 20 * 60 * 1000, path: "/" });
-  res.cookie("refreshToken", refresh, { ...base, maxAge: 7 * 24 * 60 * 60 * 1000, path: "/" });
+  const names = authCookieNames(req);
+  res.cookie(names.access, access, { ...base, maxAge: 20 * 60 * 1000, path: "/" });
+  res.cookie(names.refresh, refresh, { ...base, maxAge: 7 * 24 * 60 * 60 * 1000, path: "/" });
 }
 
-export function clearAuthCookies(res: Response) {
-  res.clearCookie("accessToken", { path: "/" });
-  res.clearCookie("refreshToken", { path: "/" });
+export function isOrganizationAuthRequest(req: Request) {
+  return req.header("x-restaurantops-scope") === "organization";
+}
+
+function authCookieNames(req: Request) {
+  return isOrganizationAuthRequest(req)
+    ? { access: "orgAccessToken", refresh: "orgRefreshToken" }
+    : { access: "accessToken", refresh: "refreshToken" };
+}
+
+export function clearAuthCookies(req: Request, res: Response) {
+  const names = authCookieNames(req);
+  res.clearCookie(names.access, { path: "/" });
+  res.clearCookie(names.refresh, { path: "/" });
 }
 
 export async function requireAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
   try {
-    const token = req.cookies?.accessToken as string | undefined;
+    const token = req.cookies?.[authCookieNames(req).access] as string | undefined;
     if (!token) throw new UnauthorizedError();
     const payload = jwt.verify(token, config.accessSecret) as AccessPayload;
     if (payload.typ !== "access") throw new UnauthorizedError();

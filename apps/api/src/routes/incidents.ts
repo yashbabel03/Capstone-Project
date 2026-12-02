@@ -4,7 +4,7 @@ import { Incident } from "../models/Incident.js";
 import { KnowledgeDoc } from "../models/Document.js";
 import { User } from "../models/User.js";
 import { requireAuth, requireRestaurant, requireRole, type AuthedRequest } from "../middleware/auth.js";
-import { ForbiddenError, NotFoundError } from "../utils/errors.js";
+import { AppError, ForbiddenError, NotFoundError } from "../utils/errors.js";
 import { indexIncident, similarIncidents } from "../services/ai.js";
 import { writeAudit } from "../middleware/audit.js";
 
@@ -95,6 +95,7 @@ incidentsRouter.post("/:id/assign", requireRole("manager"), async (req: AuthedRe
     if (!assignee) throw new ForbiddenError("Assignee must be an active member of this restaurant");
     const incident = await Incident.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!incident) throw new NotFoundError();
+    if (!["open", "assigned", "in_progress"].includes(incident.status)) throw new AppError(409, "Only active incidents can be assigned", "INVALID_STATE");
     incident.assignedTo = body.assignedTo as unknown as typeof incident.assignedTo;
     incident.status = "assigned";
     await incident.save();
@@ -112,6 +113,7 @@ incidentsRouter.post("/:id/progress", async (req: AuthedRequest, res, next) => {
     if (req.user!.role !== "admin" && req.user!.role !== "manager" && String(incident.assignedTo) !== req.user!.id) {
       throw new ForbiddenError("Only the assigned user or a manager can update this incident");
     }
+    if (!["assigned", "in_progress"].includes(incident.status)) throw new AppError(409, "Assign this incident before starting work", "INVALID_STATE");
     incident.status = "in_progress";
     await incident.save();
     await writeAudit(req, "incident.progress", "incident", { id: incident.id });
@@ -135,6 +137,7 @@ incidentsRouter.post("/:id/resolve", async (req: AuthedRequest, res, next) => {
     if (req.user!.role !== "admin" && req.user!.role !== "manager" && String(incident.assignedTo) !== req.user!.id) {
       throw new ForbiddenError("Only the assigned user or a manager can resolve this incident");
     }
+    if (!["assigned", "in_progress"].includes(incident.status)) throw new AppError(409, "Only an assigned incident in progress can be resolved", "INVALID_STATE");
     Object.assign(incident, body);
     incident.status = "resolved";
     incident.resolvedAt = new Date();
@@ -150,6 +153,7 @@ incidentsRouter.post("/:id/verify", requireRole("manager"), async (req: AuthedRe
   try {
     const incident = await Incident.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!incident) throw new NotFoundError();
+    if (incident.status !== "resolved") throw new AppError(409, "Resolve this incident before manager verification", "INVALID_STATE");
     incident.status = "verified";
     incident.verifiedBy = req.user!.id as unknown as typeof incident.verifiedBy;
     incident.verifiedAt = new Date();

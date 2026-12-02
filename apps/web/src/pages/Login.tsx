@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChefHat, UserCircle2 } from "lucide-react";
 import { useAuth } from "../lib/auth";
+import { organizationDashboardUrl } from "../lib/urls";
 
 const demos = [
   { role: "Admin", email: "wendy.h@example.net" },
@@ -27,7 +28,7 @@ export function Login() {
     try {
       const user = await login(email, password);
       if (user.platformOwner) {
-        window.location.assign(import.meta.env.VITE_ORG_DASHBOARD_URL || "http://127.0.0.1:5175");
+        window.location.assign(organizationDashboardUrl());
       } else {
         nav("/");
       }

@@ -35,7 +35,7 @@ export const api = {
   logout: () => request("/api/auth/logout", { method: "POST" }),
   documents: (q = "") => request<{ documents: Doc[] }>(`/api/documents${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   document: (id: string) => request<{ document: Doc }>(`/api/documents/${id}`),
-  uploadDocument: (form: FormData) => request<{ document: Doc }>("/api/documents", { method: "POST", body: form }),
+  uploadDocument: (form: FormData) => request<{ document: Doc; ingest?: { warning?: string; chunk_count?: number } }>("/api/documents", { method: "POST", body: form }),
   query: (query: string, history: { role: string; content: string }[] = []) =>
     request<AssistantResponse>("/api/assistant/query", {
       method: "POST",
@@ -49,11 +49,15 @@ export const api = {
     request<{ incident: Incident }>(`/api/incidents/${id}/resolve`, { method: "POST", body: JSON.stringify(body) }),
   verifyIncident: (id: string) =>
     request<{ incident: Incident }>(`/api/incidents/${id}/verify`, { method: "POST" }),
+  progressIncident: (id: string) =>
+    request<{ incident: Incident }>(`/api/incidents/${id}/progress`, { method: "POST" }),
   assignIncident: (id: string, assignedTo: string) =>
     request<{ incident: Incident }>(`/api/incidents/${id}/assign`, { method: "POST", body: JSON.stringify({ assignedTo }) }),
   analytics: () => request<Analytics>("/api/analytics/overview"),
   audit: () => request<{ logs: Audit[] }>("/api/analytics/audit"),
   users: () => request<{ users: User[] }>("/api/users"),
+  setUserActive: (id: string, active: boolean) =>
+    request<{ user: User }>(`/api/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ active }) }),
   restaurants: () => request<{ restaurants: RestaurantSummary[] }>("/api/platform/restaurants"),
   createRestaurant: (body: NewRestaurant) =>
     request<{ restaurant: RestaurantSummary; admin: { id: string; name: string; email: string; role: Role } }>(
@@ -77,6 +81,7 @@ export type User = {
   email: string;
   role: Role;
   department: string;
+  active?: boolean;
   platformOwner?: boolean;
   restaurantId?: string | null;
   restaurant?: { id: string; name: string; location: string } | null;

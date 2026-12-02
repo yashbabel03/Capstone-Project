@@ -45,15 +45,19 @@ def _synonym_set(tokens: list[str]) -> set[str]:
     return out
 
 
-def allowed(role: str, meta: dict) -> bool:
+def allowed(role: str, meta: dict, department: str = "") -> bool:
     if role == "admin":
         return True
     roles = parse_roles(meta)
     user_rank = ROLE_RANK.get(role, 1)
-    return any(user_rank >= ROLE_RANK.get(r, 1) for r in roles) or role in roles
+    role_allowed = any(user_rank >= ROLE_RANK.get(r, 1) for r in roles) or role in roles
+    if not role_allowed:
+        return False
+    departments = _metadata_list(meta.get("departments"))
+    return not departments or department.lower() in {value.lower() for value in departments}
 
 
-def hybrid_retrieve(query: str, role: str, restaurant_id: str, k: int = 6, history: str = "") -> list[dict]:
+def hybrid_retrieve(query: str, role: str, restaurant_id: str, k: int = 6, history: str = "", department: str = "") -> list[dict]:
     """Permission-filtered hybrid retrieval: dense + BM25 + graph, fused with RRF."""
     corpus = all_knowledge(restaurant_id)
     documents = corpus.get("documents") or []
@@ -69,7 +73,7 @@ def hybrid_retrieve(query: str, role: str, restaurant_id: str, k: int = 6, histo
     filtered = []
     for i, doc in enumerate(documents):
         meta = metadatas[i] or {}
-        if not allowed(role, meta):
+        if not allowed(role, meta, department):
             continue
         filtered.append({"id": ids[i], "text": doc or "", "metadata": meta})
     if not filtered:
@@ -96,7 +100,7 @@ def hybrid_retrieve(query: str, role: str, restaurant_id: str, k: int = 6, histo
         raw_dense: dict[str, float] = {}
         for i, _id in enumerate(dense["ids"][0]):
             meta = dense["metadatas"][0][i] or {}
-            if not allowed(role, meta):
+            if not allowed(role, meta, department):
                 continue
             dist = dense["distances"][0][i] if dense.get("distances") else 1.0
             raw_dense[_id] = 1.0 / (1.0 + float(dist))
@@ -160,6 +164,21 @@ def _rrf(rank: int | None, k: int = 60) -> float:
 def _rank_map(scores: dict[str, float]) -> dict[str, int]:
     ordered = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
     return {doc_id: i + 1 for i, (doc_id, s) in enumerate(ordered) if s > 0}
+
+
+def _metadata_list(value) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item).strip()]
+    if isinstance(value, str):
+        try:
+            import json
+
+            parsed = json.loads(value)
+            if isinstance(parsed, list):
+                return [str(item) for item in parsed if str(item).strip()]
+        except Exception:
+            return [value] if value.strip() else []
+    return []
 
 
 def sources_from(items: list[dict]) -> list[dict]:

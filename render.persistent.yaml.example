@@ -1,0 +1,37 @@
+# Optional paid configuration example. Do NOT rename to render.yaml or sync it
+# until you have reviewed the compute and disk charges in the Render dashboard.
+# Start from render.yaml, change both plans to an appropriate paid plan, then
+# add one disk to each service. Keep these mount paths aligned with the env vars.
+services:
+  - type: web
+    name: restaurantops-ai
+    runtime: docker
+    plan: starter
+    rootDir: apps/ai
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: restaurantops-ai-secrets
+      - key: CHROMA_PATH
+        value: /var/data/chroma
+    disk:
+      name: restaurantops-chroma
+      mountPath: /var/data/chroma
+      sizeGB: 5
+
+  - type: web
+    name: restaurantops-api
+    runtime: docker
+    plan: starter
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+    disk:
+      name: restaurantops-uploads
+      mountPath: /var/data/uploads
+      sizeGB: 5

@@ -8,7 +8,7 @@ import { requireAuth, requireRestaurant, requireRole, type AuthedRequest } from 
 import { config, ROLE_RANK, type Role } from "../config.js";
 import type mongoose from "mongoose";
 import { AppError, ForbiddenError, NotFoundError } from "../utils/errors.js";
-import { ingestFile } from "../services/ai.js";
+import { ingestFile, removeDocumentIndex } from "../services/ai.js";
 import { writeAudit } from "../middleware/audit.js";
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
@@ -37,9 +37,10 @@ function parseJsonArray<T>(value: string | undefined, label: string, schema: z.Z
 export const documentsRouter = Router();
 documentsRouter.use(requireAuth, requireRestaurant);
 
-function visible(doc: { applicableRoles: string[] }, role: Role) {
-  if (role === "admin") return true;
-  return doc.applicableRoles.includes(role) || doc.applicableRoles.some((r) => ROLE_RANK[r as Role] <= ROLE_RANK[role]);
+function visible(doc: { applicableRoles: string[]; departments?: string[] }, role: Role, department = "") {
+  const roleVisible = role === "admin" || doc.applicableRoles.includes(role) || doc.applicableRoles.some((r) => ROLE_RANK[r as Role] <= ROLE_RANK[role]);
+  const departmentVisible = role === "admin" || !doc.departments?.length || doc.departments.some((value) => value.toLowerCase() === department.toLowerCase());
+  return roleVisible && departmentVisible;
 }
 
 documentsRouter.get("/", async (req: AuthedRequest, res, next) => {
@@ -47,13 +48,14 @@ documentsRouter.get("/", async (req: AuthedRequest, res, next) => {
     const q = String(req.query.q ?? "");
     const type = String(req.query.type ?? "");
     const filter: Record<string, unknown> = { restaurantId: req.tenantId, status: { $ne: "archived" } };
+    if (!ROLE_RANK[req.user!.role] || ROLE_RANK[req.user!.role] < ROLE_RANK.manager) filter.status = "published";
     if (type) filter.type = type;
     if (q) {
       const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       filter.$or = [{ title: rx }, { code: rx }, { tags: rx }, { classification: rx }];
     }
     const docs = await KnowledgeDoc.find(filter).sort({ updatedAt: -1 });
-    res.json({ documents: docs.filter((d) => visible(d, req.user!.role)) });
+    res.json({ documents: docs.filter((d) => visible(d, req.user!.role, req.user!.department)) });
   } catch (e) {
     next(e);
   }
@@ -63,7 +65,8 @@ documentsRouter.get("/:id", async (req: AuthedRequest, res, next) => {
   try {
     const doc = await KnowledgeDoc.findOne({ _id: req.params.id, restaurantId: req.tenantId });
     if (!doc) throw new NotFoundError("Document not found");
-    if (!visible(doc, req.user!.role)) throw new ForbiddenError();
+    if (!visible(doc, req.user!.role, req.user!.department)) throw new ForbiddenError();
+    if (doc.status !== "published" && ROLE_RANK[req.user!.role] < ROLE_RANK.manager) throw new NotFoundError("Document not found");
     res.json({ document: doc });
   } catch (e) {
     next(e);
@@ -188,14 +191,77 @@ documentsRouter.patch("/:id", requireRole("manager"), async (req: AuthedRequest,
     const body = z
       .object({
         status: z.enum(["draft", "published", "archived"]).optional(),
-        reviewDate: z.string().nullable().optional(),
-        applicableRoles: z.array(z.string()).optional(),
-        tags: z.array(z.string()).optional(),
+        reviewDate: z.string().datetime().nullable().optional(),
+        applicableRoles: z.array(z.enum(["staff", "chef", "manager", "admin"])).max(4).optional(),
+        departments: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+        tags: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
       })
       .parse(req.body);
+    const previous = {
+      status: doc.status,
+      applicableRoles: [...doc.applicableRoles],
+      departments: [...doc.departments],
+      tags: [...doc.tags],
+      reviewDate: doc.reviewDate,
+    };
     Object.assign(doc, body);
     if (body.reviewDate !== undefined) doc.reviewDate = body.reviewDate ? new Date(body.reviewDate) : null;
-    await doc.save();
+    const refreshIndex = body.status !== undefined || body.applicableRoles !== undefined || body.departments !== undefined;
+    let indexChanged = false;
+    try {
+      if (refreshIndex && doc.status !== "published") {
+        await removeDocumentIndex(doc.id, req.tenantId!);
+        indexChanged = true;
+      } else if (refreshIndex && doc.status === "published") {
+        const version = doc.versions.find((item) => item.version === doc.currentVersion);
+        if (!version || !fs.existsSync(version.storageKey)) throw new Error("Current source file is missing; upload the document again to rebuild its AI index.");
+        await ingestFile({
+          documentId: doc.id,
+          restaurantId: req.tenantId!,
+          version: version.version,
+          title: doc.title,
+          code: doc.code,
+          type: doc.type,
+          applicableRoles: doc.applicableRoles,
+          departments: doc.departments,
+          filePath: version.storageKey,
+          mimeType: version.mimeType,
+        });
+        indexChanged = true;
+      }
+      await doc.save();
+    } catch (error) {
+      doc.status = previous.status;
+      doc.applicableRoles = previous.applicableRoles;
+      doc.departments = previous.departments;
+      doc.tags = previous.tags;
+      doc.reviewDate = previous.reviewDate;
+      await doc.save().catch(() => undefined);
+      if (indexChanged) {
+        try {
+          if (previous.status === "published") {
+            const version = doc.versions.find((item) => item.version === doc.currentVersion);
+            if (version && fs.existsSync(version.storageKey)) await ingestFile({
+              documentId: doc.id,
+              restaurantId: req.tenantId!,
+              version: version.version,
+              title: doc.title,
+              code: doc.code,
+              type: doc.type,
+              applicableRoles: previous.applicableRoles,
+              departments: previous.departments,
+              filePath: version.storageKey,
+              mimeType: version.mimeType,
+            });
+          } else {
+            await removeDocumentIndex(doc.id, req.tenantId!);
+          }
+        } catch {
+          /* Keep the original error; operators can reupload to rebuild the index. */
+        }
+      }
+      throw error;
+    }
     await writeAudit(req, "document.update", "document", { id: doc.id, ...body });
     res.json({ document: doc });
   } catch (e) {

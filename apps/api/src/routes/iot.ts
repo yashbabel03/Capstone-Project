@@ -30,8 +30,11 @@ iotRouter.post("/simulate", requireRole("manager"), async (req: AuthedRequest, r
       return res.status(404).json({ error: "Unknown sensor" });
     }
     sensor.value = body.value;
-    if (body.value > sensor.maxSafe + 3) sensor.status = "alarm";
-    else if (body.value > sensor.maxSafe) sensor.status = "warn";
+    const highExcursion = body.value > sensor.maxSafe;
+    const lowExcursion = body.value < sensor.minSafe;
+    const severityDistance = Math.max(body.value - sensor.maxSafe, sensor.minSafe - body.value);
+    if ((highExcursion && body.value > sensor.maxSafe + 3) || (lowExcursion && body.value < sensor.minSafe - 3)) sensor.status = "alarm";
+    else if (highExcursion || lowExcursion) sensor.status = "warn";
     else sensor.status = "ok";
     await sensor.save();
 
@@ -43,7 +46,7 @@ iotRouter.post("/simulate", requireRole("manager"), async (req: AuthedRequest, r
         description: `Simulated sensor ${sensor.sensorId} at ${sensor.location} read ${body.value}${sensor.unit}. Authorized band is ${sensor.minSafe} to ${sensor.maxSafe}${sensor.unit}. Follow SOP-FS-014. This is a simulated IoT event, not a live probe.`,
         equipment: sensor.sensorId,
         department: "kitchen",
-        severity: body.value > sensor.maxSafe + 6 ? "critical" : "high",
+        severity: severityDistance > 6 ? "critical" : "high",
         source: "iot_sim",
         reportedBy: req.user!.id,
         sensorPayload: { sensorId: sensor.sensorId, value: body.value, unit: sensor.unit },

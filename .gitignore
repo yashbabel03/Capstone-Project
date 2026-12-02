@@ -15,6 +15,7 @@ venv/
 coverage/
 .vscode/
 .idea/
+.vercel/
 apps/web/dist/
 apps/api/dist/
 uploads/

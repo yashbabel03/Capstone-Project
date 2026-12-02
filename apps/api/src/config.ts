@@ -1,15 +1,23 @@
 import dotenv from "dotenv";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(here, "../../../.env") });
+const env = process.env.NODE_ENV ?? "development";
+const rootEnvPath = path.resolve(here, "../../../.env");
+dotenv.config({ path: rootEnvPath });
 dotenv.config();
 
-const env = process.env.NODE_ENV ?? "development";
+// Keep the local API and AI process on one shared key even if the shell has a
+// stale INTERNAL_AI_KEY exported from an earlier run.
+const localInternalAiKey = env !== "production" && fs.existsSync(rootEnvPath)
+  ? dotenv.parse(fs.readFileSync(rootEnvPath, "utf8")).INTERNAL_AI_KEY
+  : undefined;
+
 const accessSecret = process.env.JWT_ACCESS_SECRET ?? "dev-access";
 const refreshSecret = process.env.JWT_REFRESH_SECRET ?? "dev-refresh";
-const internalAiKey = process.env.INTERNAL_AI_KEY ?? "dev-internal";
+const internalAiKey = localInternalAiKey || process.env.INTERNAL_AI_KEY || "dev-internal";
 
 if (env === "production") {
   const weak = [
@@ -27,13 +35,14 @@ if (env === "production") {
 
 export const config = {
   env,
-  port: Number(process.env.API_PORT ?? 4000),
+  // Render supplies PORT; API_PORT remains the local/Compose override.
+  port: Number(process.env.PORT || process.env.API_PORT || 4000),
   mongoUri: process.env.MONGO_URI ?? "mongodb://127.0.0.1:27017/restaurantops",
   webOrigins: (process.env.WEB_ORIGIN ?? "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5175,http://localhost:5175").split(",").map((origin) => origin.trim()).filter(Boolean),
   accessSecret,
   refreshSecret,
   cookieSecure: process.env.COOKIE_SECURE === "true",
-  aiUrl: process.env.AI_SERVICE_URL ?? "http://127.0.0.1:8002",
+  aiUrl: normalizeServiceUrl(process.env.AI_SERVICE_URL ?? "http://127.0.0.1:8002"),
   internalAiKey,
   platformOwnerEmail: process.env.PLATFORM_OWNER_EMAIL ?? "",
   platformOwnerPassword: process.env.PLATFORM_OWNER_PASSWORD ?? "",
@@ -44,6 +53,10 @@ function resolveFromRoot(value: string | undefined, fallback: string) {
   const root = path.resolve(here, "../../..");
   if (!value) return path.join(root, fallback);
   return path.isAbsolute(value) ? value : path.resolve(root, value);
+}
+
+function normalizeServiceUrl(value: string) {
+  return /^https?:\/\//i.test(value) ? value : `http://${value}`;
 }
 
 export const ROLES = ["admin", "manager", "chef", "staff"] as const;

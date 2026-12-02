@@ -14,6 +14,7 @@ import { AnalyticsPage } from "./pages/Analytics";
 import { IoT } from "./pages/IoT";
 import { AuditPage } from "./pages/Audit";
 import { UsersPage } from "./pages/Users";
+import { organizationDashboardUrl } from "./lib/urls";
 
 function Guard({ children, min = "staff" }: { children: React.ReactNode; min?: string }) {
   const { user, loading } = useAuth();
@@ -29,7 +30,7 @@ function Guard({ children, min = "staff" }: { children: React.ReactNode; min?: s
 
 function PlatformOwnerRedirect() {
   useEffect(() => {
-    window.location.replace(import.meta.env.VITE_ORG_DASHBOARD_URL || "http://127.0.0.1:5175");
+    window.location.replace(organizationDashboardUrl());
   }, []);
   return <p style={{ padding: 40 }}>Opening the organization dashboard…</p>;
 }

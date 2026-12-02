@@ -11,9 +11,12 @@ export function UsersPage() {
     department: "kitchen",
   });
   const [msg, setMsg] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [busyId, setBusyId] = useState("");
 
   async function load() {
-    setUsers((await api.users()).users);
+    try { setLoadError(""); setUsers((await api.users()).users); }
+    catch (error) { setLoadError(error instanceof Error ? error.message : "Could not load team"); }
   }
   useEffect(() => {
     load();
@@ -55,6 +58,7 @@ export function UsersPage() {
         </button>
         {msg && <p className="muted">{msg}</p>}
       </form>
+      {loadError && <p role="alert" className="muted">{loadError}</p>}
       <div className="card" style={{ marginTop: 16 }}>
         <table className="table">
           <thead>
@@ -63,6 +67,7 @@ export function UsersPage() {
               <th>Email</th>
               <th>Role</th>
               <th>Dept</th>
+              <th>Account</th>
             </tr>
           </thead>
           <tbody>
@@ -72,11 +77,20 @@ export function UsersPage() {
                 <td>{u.email}</td>
                 <td>{u.role}</td>
                 <td>{u.department}</td>
+                <td>
+                  <span className={`badge ${u.active ? "sage" : "danger"}`}>{u.active ? "Active" : "Inactive"}</span>
+                  {u.role !== "admin" && <button className="btn ghost sm" disabled={busyId === u.id} style={{ marginLeft: 8 }} onClick={async () => {
+                    try { setBusyId(u.id); setMsg(""); await api.setUserActive(u.id, !u.active); await load(); }
+                    catch (error) { setMsg(error instanceof Error ? error.message : "Could not update account"); }
+                    finally { setBusyId(""); }
+                  }}>{u.active ? "Deactivate" : "Reactivate"}</button>}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {msg && <p role="status" className="muted">{msg}</p>}
     </div>
   );
 }

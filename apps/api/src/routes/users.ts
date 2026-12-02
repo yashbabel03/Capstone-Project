@@ -47,3 +47,21 @@ usersRouter.post("/", async (req: AuthedRequest, res, next) => {
     next(e);
   }
 });
+
+usersRouter.patch("/:id/status", async (req: AuthedRequest, res, next) => {
+  try {
+    const { active } = z.object({ active: z.boolean() }).parse(req.body);
+    if (req.params.id === req.user!.id && !active) {
+      return res.status(409).json({ error: "You cannot deactivate your own account." });
+    }
+    const user = await User.findOne({ _id: req.params.id, restaurantId: req.tenantId });
+    if (!user) return res.status(404).json({ error: "User not found." });
+    if (user.role === "admin") return res.status(409).json({ error: "The restaurant admin account cannot be deactivated here." });
+    user.active = active;
+    await user.save();
+    await writeAudit(req, active ? "user.activate" : "user.deactivate", "user", { id: user.id, email: user.email });
+    res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role, active: user.active } });
+  } catch (e) {
+    next(e);
+  }
+});

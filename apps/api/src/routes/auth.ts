@@ -7,6 +7,7 @@ import { Restaurant } from "../models/Restaurant.js";
 import { config } from "../config.js";
 import {
   clearAuthCookies,
+  isOrganizationAuthRequest,
   requireAuth,
   setAuthCookies,
   signAccess,
@@ -30,7 +31,7 @@ authRouter.post("/login", async (req, res, next) => {
     if (!ok) throw new UnauthorizedError("Invalid credentials");
     const access = signAccess({ id: user.id, email: user.email, role: user.role });
     const refresh = signRefresh({ id: user.id });
-    setAuthCookies(res, access, refresh);
+    setAuthCookies(req, res, access, refresh);
     if (restaurant) {
       await writeAudit(
         { tenantId: restaurant.id, user: { id: user.id, email: user.email } } as AuthedRequest,
@@ -57,7 +58,8 @@ authRouter.post("/login", async (req, res, next) => {
 
 authRouter.post("/refresh", async (req, res, next) => {
   try {
-    const token = req.cookies?.refreshToken as string | undefined;
+    const tokenName = isOrganizationAuthRequest(req) ? "orgRefreshToken" : "refreshToken";
+    const token = req.cookies?.[tokenName] as string | undefined;
     if (!token) throw new UnauthorizedError();
     const payload = jwt.verify(token, config.refreshSecret) as { sub: string; typ: string };
     if (payload.typ !== "refresh") throw new UnauthorizedError();
@@ -68,7 +70,7 @@ authRouter.post("/refresh", async (req, res, next) => {
     if (user.platformOwner && user.restaurantId) throw new UnauthorizedError();
     const access = signAccess({ id: user.id, email: user.email, role: user.role });
     const refresh = signRefresh({ id: user.id });
-    setAuthCookies(res, access, refresh);
+    setAuthCookies(req, res, access, refresh);
     res.json({ ok: true });
   } catch (e) {
     next(new UnauthorizedError("Session expired"));
@@ -77,7 +79,7 @@ authRouter.post("/refresh", async (req, res, next) => {
 
 authRouter.post("/logout", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
-    clearAuthCookies(res);
+    clearAuthCookies(req, res);
     if (req.tenantId) await writeAudit(req, "auth.logout", "user");
     res.json({ ok: true });
   } catch (e) {

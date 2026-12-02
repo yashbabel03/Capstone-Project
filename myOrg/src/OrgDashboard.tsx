@@ -15,12 +15,12 @@ type AccessRequest = {
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const send = () => fetch(path, {
     credentials: "include",
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
     ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}), "x-restaurantops-scope": "organization" },
   });
   let response = await send();
   if (response.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/refresh") {
-    const refreshed = await fetch("/api/auth/refresh", { method: "POST", credentials: "include" });
+    const refreshed = await fetch("/api/auth/refresh", { method: "POST", credentials: "include", headers: { "x-restaurantops-scope": "organization" } });
     if (refreshed.ok) response = await send();
   }
   const body = await response.json().catch(() => ({}));

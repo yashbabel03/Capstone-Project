@@ -10,6 +10,8 @@ export function IncidentDetail() {
   const [people, setPeople] = useState<User[]>([]);
   const [assignee, setAssignee] = useState("");
   const [form, setForm] = useState({ cause: "", actionTaken: "", resolution: "" });
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function load() {
     if (!id) return;
@@ -28,6 +30,8 @@ export function IncidentDetail() {
 
   if (!incident) return <p>Loading…</p>;
   const manager = user && ["manager", "admin"].includes(user.role);
+  const assignedToMe = !!user && (incident.assignedTo?._id === user.id || (incident.assignedTo as unknown as string) === user.id);
+  const canWork = !!manager || assignedToMe;
 
   return (
     <div>
@@ -44,15 +48,18 @@ export function IncidentDetail() {
           <p style={{ whiteSpace: "pre-wrap" }}>{incident.description}</p>
           <h3>Organizational memory</h3>
           <label>Cause</label>
-          <textarea value={form.cause} onChange={(e) => setForm({ ...form, cause: e.target.value })} />
+          <textarea disabled={!canWork || ["resolved", "verified", "closed"].includes(incident.status)} value={form.cause} onChange={(e) => setForm({ ...form, cause: e.target.value })} />
           <label>Action taken</label>
-          <textarea value={form.actionTaken} onChange={(e) => setForm({ ...form, actionTaken: e.target.value })} />
+          <textarea disabled={!canWork || ["resolved", "verified", "closed"].includes(incident.status)} value={form.actionTaken} onChange={(e) => setForm({ ...form, actionTaken: e.target.value })} />
           <label>Resolution</label>
-          <textarea value={form.resolution} onChange={(e) => setForm({ ...form, resolution: e.target.value })} />
+          <textarea disabled={!canWork || ["resolved", "verified", "closed"].includes(incident.status)} value={form.resolution} onChange={(e) => setForm({ ...form, resolution: e.target.value })} />
           <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn" onClick={async () => { await api.resolveIncident(incident._id, form); load(); }}>
-              Mark resolved
-            </button>
+            {canWork && ["assigned", "in_progress"].includes(incident.status) && <>
+              {incident.status === "assigned" && <button className="btn ghost" disabled={busy} onClick={async () => { try { setBusy(true); setMessage(""); await api.progressIncident(incident._id); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Could not update incident"); } finally { setBusy(false); } }}>Start work</button>}
+              <button className="btn" disabled={busy || !form.cause.trim() || !form.actionTaken.trim() || !form.resolution.trim()} onClick={async () => { try { setBusy(true); setMessage(""); await api.resolveIncident(incident._id, form); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Could not resolve incident"); } finally { setBusy(false); } }}>
+                Mark resolved
+              </button>
+            </>}
             {manager && incident.status === "resolved" && (
               <button className="btn ghost" onClick={async () => { await api.verifyIncident(incident._id); load(); }}>
                 Manager verify
@@ -72,16 +79,18 @@ export function IncidentDetail() {
               <button
                 className="btn ghost"
                 type="button"
-                disabled={!assignee}
+                disabled={!assignee || busy || ["resolved", "verified", "closed"].includes(incident.status)}
                 onClick={async () => {
-                  await api.assignIncident(incident._id, assignee);
-                  load();
+                  try { setBusy(true); setMessage(""); await api.assignIncident(incident._id, assignee); await load(); }
+                  catch (e) { setMessage(e instanceof Error ? e.message : "Could not assign incident"); }
+                  finally { setBusy(false); }
                 }}
               >
                 Assign
               </button>
             </div>
           )}
+          {message && <p role="alert" className="muted">{message}</p>}
         </div>
         <div className="card">
           <h3>Similar past incidents</h3>

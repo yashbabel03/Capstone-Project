@@ -2,8 +2,13 @@ import fs from "node:fs/promises";
 import { config } from "../config.js";
 import { AppError } from "../utils/errors.js";
 
+function aiUrl(path: string) {
+  const base = `${config.aiUrl.replace(/\/+$/, "")}/`;
+  return new URL(path.replace(/^\/+/, ""), base);
+}
+
 async function aiFetch(path: string, init: RequestInit = {}) {
-  const res = await fetch(`${config.aiUrl}${path}`, {
+  const res = await fetch(aiUrl(path), {
     ...init,
     headers: {
       "x-internal-key": config.internalAiKey,
@@ -42,6 +47,14 @@ export async function ingestFile(input: {
   form.set("mime_type", input.mimeType);
   form.set("file", new Blob([buf]), input.filePath.split(/[/\\]/).pop() ?? "upload.bin");
   return aiFetch("/ingest", { method: "POST", body: form });
+}
+
+export async function removeDocumentIndex(documentId: string, restaurantId: string) {
+  return aiFetch("/delete-document", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ documentId, restaurantId }),
+  });
 }
 
 export async function queryKnowledge(input: {
@@ -92,7 +105,7 @@ export async function indexIncident(input: {
 
 export async function aiHealth() {
   try {
-    const res = await fetch(`${config.aiUrl}/health`);
+    const res = await fetch(aiUrl("health"));
     return { ok: res.ok, status: res.status };
   } catch {
     return { ok: false, status: 0 };

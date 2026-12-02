@@ -26,11 +26,18 @@ def upsert_chunks(chunks: list[dict[str, Any]]) -> int:
     return len(chunks)
 
 
-def delete_document(document_id: str, restaurant_id: str) -> None:
+def delete_old_document_versions(document_id: str, restaurant_id: str, keep_ids: list[str]) -> None:
     try:
-        docs_col.delete(where={"$and": [{"document_id": document_id}, {"restaurant_id": restaurant_id}]})
+        current = docs_col.get(where={"$and": [{"document_id": document_id}, {"restaurant_id": restaurant_id}]})
+        stale_ids = [record_id for record_id in current.get("ids", []) if record_id not in set(keep_ids)]
+        if stale_ids:
+            docs_col.delete(ids=stale_ids)
     except Exception:
         pass
+
+
+def delete_document(document_id: str, restaurant_id: str) -> None:
+    docs_col.delete(where={"$and": [{"document_id": document_id}, {"restaurant_id": restaurant_id}]})
 
 
 def all_knowledge(restaurant_id: str) -> dict:

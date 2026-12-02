@@ -4,9 +4,11 @@ import { api, type Analytics } from "../lib/api";
 
 export function AnalyticsPage() {
   const [data, setData] = useState<Analytics | null>(null);
+  const [error, setError] = useState("");
   useEffect(() => {
-    api.analytics().then(setData);
+    api.analytics().then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load analytics"));
   }, []);
+  if (error) return <div><h2>Operations intelligence</h2><p role="alert" className="muted">{error}</p></div>;
   if (!data) return <p>Loading intelligence…</p>;
   return (
     <div>

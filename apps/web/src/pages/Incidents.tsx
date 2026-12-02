@@ -5,6 +5,7 @@ import { api, type Incident } from "../lib/api";
 export function Incidents() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [form, setForm] = useState({ title: "", description: "", equipment: "WALK-IN-FZ-01", severity: "medium" });
+  const [message, setMessage] = useState("");
 
   async function load() {
     setIncidents((await api.incidents()).incidents);
@@ -21,9 +22,14 @@ export function Incidents() {
         className="card grid"
         onSubmit={async (e) => {
           e.preventDefault();
-          await api.createIncident(form);
-          setForm({ ...form, title: "", description: "" });
-          load();
+          try {
+            setMessage("");
+            await api.createIncident(form);
+            setForm({ ...form, title: "", description: "" });
+            await load();
+          } catch (error) {
+            setMessage(error instanceof Error ? error.message : "Could not file incident");
+          }
         }}
       >
         <div className="grid grid-3">
@@ -38,6 +44,7 @@ export function Incidents() {
         </div>
         <textarea placeholder="What happened" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         <button className="btn">File incident</button>
+        {message && <p className="muted" role="alert">{message}</p>}
       </form>
       <div className="card" style={{ marginTop: 16 }}>
         <table className="table">

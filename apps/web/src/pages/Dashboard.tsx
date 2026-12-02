@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, ArrowUpRight, CheckCircle2, Flame, ShieldAlert, ThermometerSnowflake } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Flame, ShieldAlert, ThermometerSnowflake } from "lucide-react";
 import { api, type Incident, type Sensor } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -8,10 +8,10 @@ export function Dashboard() {
   const { user } = useAuth();
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [sensors, setSensors] = useState<Sensor[]>([]);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
-    api.incidents().then((r) => setIncidents(r.incidents));
-    api.sensors().then((r) => setSensors(r.sensors));
+    Promise.all([api.incidents(), api.sensors()]).then(([i, s]) => { setIncidents(i.incidents); setSensors(s.sensors); }).catch((error) => setLoadError(error instanceof Error ? error.message : "Could not load station data"));
   }, []);
 
   const open = incidents.filter((i) => !["verified", "closed"].includes(i.status));
@@ -21,16 +21,17 @@ export function Dashboard() {
       {/* Station Greeting Header */}
       <div className="row space" style={{ alignItems: "flex-end" }}>
         <div>
-          <div className="brand-badge">Station Control · Live Shift</div>
+          <div className="brand-badge">Station Control · Demo Shift</div>
           <h2>Welcome, {user?.name.split(" ")[0]}</h2>
           <p className="muted" style={{ marginTop: 4, fontSize: 14 }}>
-            Evidence-grounded operational guidance, incident tracking, and active temperature monitoring.
+            Evidence-grounded operational guidance, incident tracking, and simulated temperature monitoring.
           </p>
         </div>
         <Link className="btn" to="/assistant">
           Consult Assistant <ArrowUpRight size={16} />
         </Link>
       </div>
+      {loadError && <p role="alert" className="muted">{loadError}</p>}
 
       {/* KPI Cards with Staggered Entrance */}
       <div className="grid grid-4">
@@ -123,7 +124,7 @@ export function Dashboard() {
           <div className="row space" style={{ marginBottom: 16 }}>
             <div>
               <h3>Telemetry & Probes</h3>
-              <p className="muted" style={{ fontSize: 13 }}>Live continuous HACCP readings</p>
+              <p className="muted" style={{ fontSize: 13 }}>Simulated temperature readings · not live hardware</p>
             </div>
             <Link to="/iot" className="btn ghost sm">
               Simulate <ArrowUpRight size={14} />

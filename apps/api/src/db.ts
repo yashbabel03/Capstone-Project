@@ -19,10 +19,10 @@ export async function connectDb(allowEmbeddedFallback = true) {
 
   try {
     await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 2000 });
-    console.log(`[MongoDB] Connected to ${config.mongoUri}`);
+    console.log("[MongoDB] Connected to the configured database.");
   } catch (err) {
     if (!allowEmbeddedFallback || config.env === "production") throw err;
-    console.warn(`[MongoDB] Could not connect to ${config.mongoUri} (${(err as Error).message}). Falling back to embedded MongoMemoryServer...`);
+    console.warn("[MongoDB] Could not connect to the configured database. Falling back to embedded MongoMemoryServer...");
     try {
       const { MongoMemoryServer } = await import("mongodb-memory-server");
       const dbPath = path.resolve(here, "../../../data/mongodb");
@@ -47,7 +47,7 @@ export async function connectDb(allowEmbeddedFallback = true) {
       }
       const uri = mongod.getUri() + "restaurantops";
       await mongoose.connect(uri);
-      console.log(`[MongoDB] Connected to embedded Mongo at ${uri}`);
+      console.log("[MongoDB] Connected to embedded MongoMemoryServer.");
     } catch (fallbackErr) {
       console.error("[MongoDB] Failed to start embedded MongoMemoryServer:", fallbackErr);
       throw err;

@@ -6,6 +6,7 @@ export function IoT() {
   const { user } = useAuth();
   const [sensors, setSensors] = useState<Sensor[]>([]);
   const [value, setValue] = useState(-9);
+  const [message, setMessage] = useState("");
   const manager = user && ["manager", "admin"].includes(user.role);
 
   async function load() {
@@ -43,14 +44,21 @@ export function IoT() {
             className="card"
             onSubmit={async (e) => {
               e.preventDefault();
-              await api.simulate("WALK-IN-FZ-01", value);
-              load();
+              try {
+                setMessage("");
+                const result = await api.simulate("WALK-IN-FZ-01", value) as { sensor: Sensor; incident?: { title: string } | null };
+                setMessage(result.incident ? `Alarm created: ${result.incident.title}` : `Reading saved: ${result.sensor.status}`);
+                await load();
+              } catch (error) {
+                setMessage(error instanceof Error ? error.message : "Could not save simulated reading");
+              }
             }}
           >
             <h3>Force walk-in freezer reading</h3>
             <input className="input" type="number" value={value} onChange={(e) => setValue(Number(e.target.value))} />
-            <p className="muted">Values warmer than -15°C (maxSafe + 3) create a simulated alarm incident.</p>
+            <p className="muted">Readings outside the safe band show a warning; values more than 3°C outside either limit create an incident.</p>
             <button className="btn">Push reading</button>
+            {message && <p className="muted" role="status">{message}</p>}
           </form>
         )}
       </div>

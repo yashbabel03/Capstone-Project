@@ -1,0 +1,67 @@
+# Free-tier preview blueprint. No disks or other paid resources are created.
+# Free Render services have ephemeral filesystems and may sleep/restart, so this
+# configuration is for deployment testing only, not reliable data storage.
+services:
+  - type: web
+    name: restaurantops-ai
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: apps/ai
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: restaurantops-ai-secrets
+      - key: CHROMA_PATH
+        value: /var/data/chroma
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        value: https://api.openai.com/v1
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+
+  - type: web
+    name: restaurantops-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: restaurantops-ai-secrets
+      - fromGroup: restaurantops-api-secrets
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: AI_SERVICE_URL
+        fromService:
+          name: restaurantops-ai
+          type: web
+          property: hostport
+      - key: WEB_ORIGIN
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: PLATFORM_OWNER_EMAIL
+        sync: false
+      - key: PLATFORM_OWNER_PASSWORD
+        sync: false
+
+envVarGroups:
+  - name: restaurantops-ai-secrets
+    envVars:
+      - key: INTERNAL_AI_KEY
+        generateValue: true
+  - name: restaurantops-api-secrets
+    envVars:
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
